@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>PurePlay - Project Walkthrough</title>
+  <style>
+    @page { size: Letter; margin: 0.62in 0.68in 0.68in; }
+    :root {
+      --ink: #172a3a;
+      --muted: #536576;
+      --teal: #087e83;
+      --teal-soft: #e7f5f3;
+      --blue: #245a84;
+      --blue-soft: #eaf1f7;
+      --coral: #bf5845;
+      --coral-soft: #fbefec;
+      --line: #d8e1e7;
+      --paper: #ffffff;
+      --gray: #f3f6f7;
+    }
+    * { box-sizing: border-box; }
+    html { background: #e8edf0; }
+    body {
+      margin: 0 auto;
+      max-width: 8.5in;
+      color: var(--ink);
+      background: var(--paper);
+      font: 10pt/1.45 "Segoe UI", Arial, sans-serif;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    h1, h2, h3, p, ul, ol, pre { margin-top: 0; }
+    h1 { margin-bottom: 10pt; font-size: 32pt; line-height: 1.08; letter-spacing: 0; }
+    h2 { margin: 0 0 12pt; color: var(--blue); font-size: 21pt; line-height: 1.14; letter-spacing: 0; }
+    h3 { margin: 15pt 0 5pt; color: var(--teal); font-size: 12pt; letter-spacing: 0; }
+    p { margin-bottom: 8pt; }
+    ul, ol { margin-bottom: 9pt; padding-left: 20pt; }
+    li { margin-bottom: 4pt; }
+    strong { color: #102639; }
+    code { font: 8.4pt Consolas, "Courier New", monospace; color: #194d67; }
+    pre {
+      padding: 10pt 12pt;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--teal);
+      background: #f4f7f8;
+      font: 8.4pt/1.45 Consolas, "Courier New", monospace;
+    }
+    table { width: 100%; margin: 8pt 0 12pt; border-collapse: collapse; font-size: 9pt; }
+    th { color: white; background: var(--blue); text-align: left; }
+    th, td { padding: 6pt 7pt; border: 1px solid var(--line); vertical-align: top; }
+    tr:nth-child(even) td { background: #f7f9fa; }
+    .page { break-after: page; page-break-after: always; min-height: 9.1in; }
+    .page:last-child { break-after: auto; page-break-after: auto; }
+    .eyebrow { margin-bottom: 7pt; color: var(--teal); font-size: 9pt; font-weight: 700; text-transform: uppercase; }
+    .lead { max-width: 6.3in; color: var(--muted); font-size: 13pt; line-height: 1.5; }
+    .cover {
+      display: flex;
+      min-height: 9.1in;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 0.35in 0;
+    }
+    .cover-band {
+      padding: 26pt 27pt 28pt;
+      color: white;
+      background: var(--ink);
+      border-bottom: 8pt solid var(--teal);
+    }
+    .cover-band h1 { max-width: 5.8in; color: white; }
+    .cover-band p { max-width: 5.8in; margin-bottom: 0; color: #d9e6ec; font-size: 13pt; }
+    .cover-meta { margin-top: 25pt; color: var(--muted); }
+    .cover-meta div { margin: 6pt 0; }
+    .cover-note { padding: 14pt 16pt; border-left: 4pt solid var(--coral); background: var(--coral-soft); }
+    .section-tag { float: right; color: #80909c; font-size: 8pt; font-weight: 500; }
+    .callout { margin: 10pt 0 13pt; padding: 10pt 12pt; border-left: 4pt solid var(--teal); background: var(--teal-soft); }
+    .callout.warn { border-left-color: var(--coral); background: var(--coral-soft); }
+    .callout.info { border-left-color: var(--blue); background: var(--blue-soft); }
+    .small { color: var(--muted); font-size: 8.5pt; }
+    .muted { color: var(--muted); }
+    .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7pt; margin: 13pt 0; }
+    .flow-item { min-height: 76pt; padding: 9pt; border: 1px solid var(--line); border-top: 4pt solid var(--teal); background: #f8fafb; }
+    .flow-item:nth-child(2n) { border-top-color: var(--blue); }
+    .flow-item b { display: block; margin-bottom: 4pt; font-size: 9pt; }
+    .flow-item span { color: var(--muted); font-size: 8pt; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12pt; }
+    .panel { padding: 10pt 12pt; border: 1px solid var(--line); background: #fbfcfc; }
+    .timeline { border-left: 2px solid var(--teal); margin: 10pt 0 10pt 5pt; padding-left: 14pt; }
+    .timeline p { position: relative; margin-bottom: 9pt; }
+    .timeline p::before { position: absolute; left: -19pt; top: 4pt; width: 8pt; height: 8pt; content: ""; border-radius: 50%; background: var(--coral); }
+    .pill { display: inline-block; margin: 2pt 3pt 2pt 0; padding: 3pt 7pt; border-radius: 10pt; background: var(--blue-soft); color: var(--blue); font-size: 8pt; font-weight: 700; }
+    .footer-note { margin-top: 18pt; padding-top: 6pt; border-top: 1px solid var(--line); color: #758592; font-size: 8pt; }
+    @media screen {
+      body { margin: 20px auto; padding: 0.62in 0.68in 0.68in; box-shadow: 0 2px 18px #24344226; }
+      .page { margin-bottom: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <section class="page cover">
+    <div>
+      <div class="eyebrow">A friendly technical walkthrough</div>
+      <div class="cover-band">
+        <h1>PurePlay,<br>end to end</h1>
+        <p>What happens from the moment a guardian picks a video to the moment the edited file is ready to review.</p>
+      </div>
+      <div class="cover-meta">
+        <div><strong>Project:</strong> PurePlay video moderation prototype</div>
+        <div><strong>Code snapshot:</strong> October 22, 2026</div>
+        <div><strong>Current demo path:</strong> React/Vite browser + local FastAPI + RTX 3050</div>
+      </div>
+    </div>
+    <div class="cover-note">
+      <strong>The short version:</strong> the browser handles login, file selection, and results. Python runs the models. FFmpeg removes detected time ranges from picture and sound. The edited file is scanned again and remains a guardian-review item.
+    </div>
+    <p class="small">This guide explains the active non-legacy pipeline. The old training engines and blur/bleep server in <code>backend/legacy</code> are separate and are not used by the current local or Modal pipeline.</p>
+  </section>
+
+  <section class="page">
+    <div class="eyebrow">01 / Big picture <span class="section-tag">How the pieces fit</span></div>
+    <h2>One app, two processing routes</h2>
+    <p>PurePlay is a guardian-facing web app. Firebase identifies accounts and stores profiles/video metadata. The video itself goes to a Python API for inference, then the browser plays the resulting MP4 from that API.</p>
+    <div class="flow">
+      <div class="flow-item"><b>1. Browser</b><span>Guardian signs in, chooses a profile, selects MP4/WebM, and sees progress/results.</span></div>
+      <div class="flow-item"><b>2. API</b><span>Local FastAPI for laptop demos, or a lightweight Modal API for cloud jobs.</span></div>
+      <div class="flow-item"><b>3. Models</b><span>NudeNet + VideoMAE inspect frames; Whisper transcribes audio; policy code flags words.</span></div>
+      <div class="flow-item"><b>4. FFmpeg</b><span>Cut planner removes flagged intervals from both video and audio, then rescans the MP4.</span></div>
+    </div>
+    <div class="two-col">
+      <div class="panel">
+        <h3>Local laptop demo</h3>
+        <p><code>frontend/</code> talks to <code>backend/local_app.py</code> on <code>127.0.0.1:8000</code>. VideoMAE and Whisper use CUDA when available. In this workspace, that is the RTX 3050 6 GB laptop GPU.</p>
+        <p class="small">Local output files are stored under the OS temp folder in <code>pureplay-local-outputs</code>; run state is held in backend memory while the server is running.</p>
+      </div>
+      <div class="panel">
+        <h3>Cloud Modal path</h3>
+        <p><code>backend/cloud_api.py</code> authenticates and queues a job. <code>backend/modal_app.py</code> defines the worker image and Modal functions. The worker writes job state and MP4s to the <code>pureplay-media</code> volume.</p>
+        <p class="small">Cloud processing is strict: if the edited output still has model findings, it is rejected rather than published.</p>
+      </div>
+    </div>
+    <h3>Repository map</h3>
+    <table>
+      <tr><th>Area</th><th>What it owns</th></tr>
+      <tr><td><code>frontend/src/pages</code></td><td>Upload, dashboard, profiles, admin pages, processed videos and gallery.</td></tr>
+      <tr><td><code>frontend/src/context</code> and <code>firebase</code></td><td>Auth session, profile state, Firebase initialization.</td></tr>
+      <tr><td><code>frontend/src/lib</code></td><td>AI request/polling, local metadata/Firestore access, moderation verdicts.</td></tr>
+      <tr><td><code>backend/filtered_pipeline.py</code></td><td>Model setup, visual/audio scanning, report, orchestration and verification.</td></tr>
+      <tr><td><code>backend/cut_media.py</code> and <code>speech_policy.py</code></td><td>Time-range planning/rendering and English profanity matching.</td></tr>
+      <tr><td><code>backend/local_app.py</code>, <code>cloud_api.py</code>, <code>modal_app.py</code></td><td>Local demo API, authenticated cloud API, and Modal worker/deployment wiring.</td></tr>
+    </table>
+  </section>
+
+  <section class="page">
+    <div class="eyebrow">02 / Browser journey <span class="section-tag">Upload to review</span></div>
+    <h2>What the person using it sees</h2>
+    <div class="timeline">
+      <p><strong>Sign-in:</strong> Firebase Authentication supports email/password and Google popup sign-in. <code>AuthContext.jsx</code> listens for auth changes, restores the household profile, and writes profile changes to Firestore when configured.</p>
+      <p><strong>Choose a guardian profile:</strong> route protection and the upload gate keep upload/review operations on the guardian side. A child profile should not be used to approve content.</p>
+      <p><strong>Select a file:</strong> Upload accepts <code>.mp4</code> and <code>.webm</code>, with a 100 MB UI/local-API cap. The browser sends the selected file to the configured AI API.</p>
+      <p><strong>Watch progress:</strong> upload progress fills the first half of the ring. In local mode, the browser receives a run ID and polls the backend about once per second for stage/progress/message.</p>
+      <p><strong>See output and flags:</strong> the API returns merged scene count, timestamped flags and an output URL. The Upload page records metadata, shows “X flags in total,” and lists start/end timecodes and reasons.</p>
+      <p><strong>Review:</strong> the output is a review item, not an automatic child-gallery approval. The verification result and warning text are retained with the analysis.</p>
+    </div>
+    <h3>Firebase stores identity/metadata, not the processed MP4</h3>
+    <p><code>frontend/src/firebase/config.js</code> reads the <code>VITE_FIREBASE_*</code> build-time values. The app uses Firebase Auth and Firestore; the video metadata is recorded in <code>videos</code> and profiles live at <code>users/{uid}</code>. Video bytes are served from the processing backend, not Firebase Storage.</p>
+    <div class="callout info"><strong>Local API flow:</strong> <code>POST /api/samples/run</code> accepts the multipart upload and returns a <code>run_id</code>. Poll <code>GET /api/samples/runs/{run_id}</code> until status is <code>complete</code> or <code>failed</code>. The completed result includes <code>flags</code> and <code>censored_video_url</code>; <code>GET /api/results/{run_id}</code> streams the MP4 and supports range requests for playback.</div>
+    <p class="small">The local run registry is in memory, so restarting Uvicorn loses current polling state. Output files are saved in the OS temp output directory for the local demo; they are not permanent archive storage.</p>
+  </section>
+
+  <section class="page">
+    <div class="eyebrow">03 / Models <span class="section-tag">The actual detectors</span></div>
+    <h2>How inference starts</h2>
+    <p><code>FilteringPipeline</code> initializes NudeNet and the pinned VideoMAE checkpoint, chooses <code>cuda</code> when PyTorch can see a GPU, and puts the VideoMAE model on that device. Whisper is deliberately lazy-loaded only after visual inference finishes, then moved back off the GPU before later visual verification.</p>
+    <table>
+      <tr><th>Component</th><th>Input and job</th><th>Important settings</th></tr>
+      <tr><td><strong>NudeNet 320n</strong></td><td>Individual sampled frames; predicts exposed-body classes.</td><td>Runs at 2 frames/second. Current accepted classes: exposed female/male genitalia, female breast, buttocks and anus. Confidence cutoff: <code>0.50</code>.</td></tr>
+      <tr><td><strong>VideoMAE Kinetics-400</strong></td><td>Short frame sequences; action classifier used for the “kissing” label.</td><td>Frames are decoded at 4 fps. Each window has 16 frames (about 4 seconds) and advances by 8 frames (about 2 seconds). Flag if kissing score is at least <code>0.10</code> or is the top class.</td></tr>
+      <tr><td><strong>Whisper base</strong></td><td>First audio stream converted to mono 16 kHz WAV; speech recognition produces word timestamps.</td><td>Loaded only after the visual pass. Uses CUDA if available, then releases GPU memory. Optional Triton timing kernels may be unavailable; Whisper falls back to slower alignment kernels.</td></tr>
+      <tr><td><strong>Speech policy</strong></td><td>Transcript words/segments are matched against a small English profanity vocabulary.</td><td>Whole-token matching avoids matching a term inside a longer unrelated word. Word timestamps are preferred; segment times are fallback.</td></tr>
+    </table>
+    <h3>Model artifacts</h3>
+    <p>VideoMAE is <code>MCG-NJU/videomae-base-finetuned-kinetics</code>, pinned to revision <code>488eb9a0565f257b32866000305c8178965eb9f6</code>. On the laptop, it is downloaded to the Hugging Face cache if the configured model directory is absent. In the Modal worker image, model files are fetched during image construction into <code>/opt/models/videomae</code>.</p>
+    <div class="callout warn"><strong>These are starting operating points, not calibrated probabilities.</strong> NudeNet and VideoMAE can false-positive or miss content. Threshold changes should be checked on representative clips and documented, not treated as a guarantee.</div>
+  </section>
+
+  <section class="page">
+    <div class="eyebrow">04 / Detection <span class="section-tag">From frames and speech to events</span></div>
+    <h2>How a flag gets a timestamp</h2>
+    <h3>Visual side</h3>
+    <ol>
+      <li><code>ffprobe</code> reads duration, video stream and whether an audio stream exists.</li>
+      <li>FFmpeg decodes a bounded stream of RGB frames, samples at 4 fps and scales/pads them to 320 by 320.</li>
+      <li>NudeNet evaluates every second sampled frame (2 fps). Accepted detections create a short event around that frame time.</li>
+      <li>VideoMAE receives the rolling 16-frame window every 8 sampled frames. A final padded tail window catches the end of the clip.</li>
+    </ol>
+    <h3>Audio side</h3>
+    <ol>
+      <li>The first audio stream is extracted with FFmpeg and resampled to mono 16 kHz WAV. If metadata says audio exists but decoding fails, the pipeline fails rather than treating it as silent.</li>
+      <li>Whisper base transcribes with word timestamps. The English policy emits a <code>swearing</code> event at the matched word interval where available.</li>
+      <li>Transcript language is recorded. Non-English speech is not covered by the current vocabulary policy.</li>
+    </ol>
+    <h3>Raw events versus final flags</h3>
+    <p>A scan can produce multiple overlapping model events. <code>plan_cuts</code> expands each by 0.35 seconds, merges close/overlapping intervals, and avoids tiny retained gaps. The returned <code>flags</code> array is one entry per merged scene, not one per detected frame or one per profanity word.</p>
+    <table>
+      <tr><th>Field</th><th>Meaning</th></tr>
+      <tr><td><code>flag_count</code></td><td>Number of merged intervals planned for removal.</td></tr>
+      <tr><td><code>start_seconds</code> / <code>end_seconds</code></td><td>Interval boundaries relative to the original input clip.</td></tr>
+      <tr><td><code>start_time</code> / <code>end_time</code></td><td>Same boundaries as <code>HH:MM:SS.mmm</code> timecodes.</td></tr>
+      <tr><td><code>reasons</code></td><td>One or more of <code>nudity</code>, <code>kissing</code>, <code>swearing</code>.</td></tr>
+    </table>
+    <div class="callout"><strong>Example:</strong> if several model windows all point at the same continuous scene, the planner merges them and the final report shows one flag with a padded start/end range.</div>
+  </section>
+
+  <section class="page">
+    <div class="eyebrow">05 / Editing <span class="section-tag">Picture and sound stay together</span></div>
+    <h2>How the MP4 is made</h2>
+    <p><code>cut_media.py</code> builds a source timeline: safe ranges are kept, flagged ranges are removed. Each kept segment is accurately sought and re-encoded, then concatenated in order.</p>
+    <ul>
+      <li>Video: H.264, <code>libx264</code>, veryfast preset, CRF 20, even dimensions, yuv420p.</li>
+      <li>Audio: the first audio stream is explicitly mapped with <code>-map 0:a:0?</code>. If present, each kept interval is re-encoded as AAC, 48 kHz, stereo, with timestamp resampling.</li>
+      <li>Concatenation uses FFmpeg’s concat demuxer and stream copy after segments share the same output settings.</li>
+      <li>The output is probed for duration and audio presence, and fully decoded with <code>-xerror</code> to catch corrupt output.</li>
+    </ul>
+    <div class="callout info"><strong>Audio finding:</strong> the project’s produced MP4 contains an AAC track. In the tested <code>test.mp4</code> output, FFprobe found video and AAC audio, and measured levels were close to the source. The browser player now starts manually with sound unmuted; browser autoplay policies can block audible autoplay.</div>
+    <h3>Second-pass verification</h3>
+    <p>After rendering, the pipeline scans the edited file again, including newly joined scene boundaries. A clean scan means no remaining findings from these same automated models; it does not prove the video is safe.</p>
+    <div class="two-col">
+      <div class="panel"><h3>Local demo behavior</h3><p>Local inference calls <code>process(..., strict_verification=False)</code>. It keeps an output even if the verification scan has residual findings, tags it <code>demo_preview</code>, and marks <code>verification_passed: false</code>. The output is a model-evaluation preview, not a child-safe approval.</p></div>
+      <div class="panel"><h3>Cloud behavior</h3><p>The Modal worker uses the strict default. Residual findings make the job fail and the output is not published. This prevents an unverified render from entering the normal cloud playback path.</p></div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="eyebrow">06 / Progress and debug <span class="section-tag">What the console is telling you</span></div>
+    <h2>Follow one run in real time</h2>
+    <p>Every local run gets a 32-character run ID. Backend messages include that ID so logs remain attributable if runs overlap. The console uses a 20-character ASCII bar; percentages cover the broad pipeline, while frame and render messages show within-stage movement.</p>
+    <pre>[PurePlay][upload][request] content_length=...
+[PurePlay][upload][complete] bytes=... run=&lt;id&gt;
+[PurePlay][run=&lt;id&gt;][model_loading][ 10.0%] [##------------------] VideoMAE ready on cuda
+[PurePlay][run=&lt;id&gt;][source_visual][ 25.0%] [#####---------------] Scanned 400/1400 frames; 2 candidate flags
+[PurePlay][run=&lt;id&gt;][source_audio][ 45.0%] [#########-----------] Transcribing audio with word timestamps
+[PurePlay][run=&lt;id&gt;][cut_planning][ 55.0%] [###########---------] Planned 18 flagged scenes
+[PurePlay][run=&lt;id&gt;][render][ 68.0%] [##############------] Rendered kept segment 4/18; audio=AAC
+[PurePlay][run=&lt;id&gt;][verification_visual][ 90.0%] [##################--] Scanned ... frames
+[PurePlay][run=&lt;id&gt;][complete][100.0%] [####################] Inference complete: 18 flags, verified=True</pre>
+    <p class="small">The values above illustrate log format; actual stages/percentages and counts depend on the input. Model download output may also appear if VideoMAE is not cached.</p>
+    <h3>Frontend progress mapping</h3>
+    <p>XHR upload progress fills the first half of the ring. Once the backend returns a run ID, the browser polls the run-status endpoint about once per second. Backend stage percentages map to the middle portion; metadata registration completes the ring. The local request has no short XHR timeout because model inference can take several minutes.</p>
+    <h3>Audio diagnostics in the report</h3>
+    <p>The result includes <code>verification.audio_present</code> and the guardrail verdict includes the rendered <code>audio_codec</code>. Logs note source/output codec, segment audio mapping and FFmpeg decode integrity. Use FFprobe to inspect any saved file:</p>
+    <pre>ffprobe -v error -show_entries stream=index,codec_type,codec_name,duration -of csv=p=0 output.mp4</pre>
+    <p>For an audio signal check (not just stream existence), compare source/output levels with FFmpeg <code>volumedetect</code>. If the track exists and levels are normal but browser playback is silent, use the video player's play and volume controls.</p>
+  </section>
+
+  <section class="page">
+    <div class="eyebrow">07 / Run it <span class="section-tag">Laptop demo workflow</span></div>
+    <h2>Start the local app</h2>
+    <p>From the repository root, use two PowerShell terminals. The backend uses the project virtual environment; the frontend uses Node/npm.</p>
+    <pre># Terminal 1: repository root
+.\.venv\Scripts\python.exe -m uvicorn backend.local_app:app --host 127.0.0.1 --port 8000
+
+# Terminal 2
+Set-Location .\frontend
+npm run dev -- --host 0.0.0.0 --port 5173</pre>
+    <p>Open <code>http://localhost:5173</code>. Backend health is <code>http://127.0.0.1:8000/api/health</code>. In <code>frontend/.env</code>, local mode uses <code>VITE_AI_API_URL=http://127.0.0.1:8000</code> and <code>VITE_AI_API_MODE=local</code>; Vite must be restarted after env changes.</p>
+    <h3>Run inference directly, without the browser</h3>
+    <pre># Print the full JSON report and write a filtered review preview
+.\.venv\Scripts\python.exe backend\run_inference.py backend\clips\test2.mp4 --output backend\clips\test2_filtered.mp4</pre>
+    <p>The CLI prints every merged flag with seconds, readable timecodes and reasons. Its local mode retains the rendered preview even when verification has residual detections; inspect <code>demo_preview</code> and <code>verification.passed</code> before using it.</p>
+    <h3>Cloud deployment path</h3>
+    <ol>
+      <li><code>modal_app.py</code> builds a lightweight API image and a separate worker image with FFmpeg, PyTorch CPU, NudeNet, Whisper, Transformers and the pinned VideoMAE weights.</li>
+      <li>The API verifies Firebase ID tokens (issuer, project audience, auth time) and allowlists user UIDs.</li>
+      <li>Uploads are streamed to the Modal volume, a job record is committed, and the worker is spawned.</li>
+      <li>The frontend polls <code>/api/jobs/{job_id}</code>. The completed response includes a tokenized media URL; playback is served with range support.</li>
+    </ol>
+    <div class="callout warn"><strong>Do not confuse the paths:</strong> local mode uses CUDA and live stage polling; cloud jobs use the Modal worker configuration and strict publication checks. The old implementation in <code>backend/legacy</code> is not this pipeline.</div>
+  </section>
+
+  <section class="page">
+    <div class="eyebrow">08 / Keep handy <span class="section-tag">Code map and honest limits</span></div>
+    <h2>Where to look when something changes</h2>
+    <table>
+      <tr><th>Question</th><th>Start here</th></tr>
+      <tr><td>Change visual sampling, thresholds, progress stages or result shape</td><td><code>backend/filtered_pipeline.py</code></td></tr>
+      <tr><td>Change interval padding, merging, audio/video stream mapping, rendering</td><td><code>backend/cut_media.py</code></td></tr>
+      <tr><td>Add/remove profanity vocabulary or matching behavior</td><td><code>backend/speech_policy.py</code></td></tr>
+      <tr><td>Change local upload, progress polling, output storage/playback</td><td><code>backend/local_app.py</code></td></tr>
+      <tr><td>Change cloud authentication, job upload, status, and media URL</td><td><code>backend/cloud_api.py</code></td></tr>
+      <tr><td>Change Modal images, volume, resource limits or deployment entrypoint</td><td><code>backend/modal_app.py</code></td></tr>
+      <tr><td>Change upload UI, progress ring, flag display, preview player</td><td><code>frontend/src/pages/UploadPage.jsx</code>, <code>frontend/src/lib/aiClient.js</code>, <code>frontend/src/components/VideoModal.jsx</code></td></tr>
+      <tr><td>Change Firebase or profile state</td><td><code>frontend/src/firebase/config.js</code>, <code>frontend/src/context/AuthContext.jsx</code></td></tr>
+    </table>
+    <h3>Important limits to remember</h3>
+    <ul>
+      <li>The current local video upload limit is 100 MB. No hard clip-duration cap is configured, but longer clips take longer and need more local compute.</li>
+      <li>NudeNet currently uses a 0.50 confidence cutoff after false positives on one sample. That lowers some false positives but can miss low-confidence exposure.</li>
+      <li>Kissing threshold and profanity vocabulary are demo operating points, not validated child-safety probabilities. Whisper can mishear; policy vocabulary is English-only.</li>
+      <li>The verification pass uses the same models and therefore shares their blind spots.</li>
+      <li>Even a verified result requires a guardian to review the entire output. It is a prototype, not a guarantee or a tamper-proof parental-control product.</li>
+      <li>VideoMAE’s model card lists CC-BY-NC-4.0; check licensing before any commercial use.</li>
+    </ul>
+    <div class="callout info"><strong>A useful mental model:</strong> detection proposes intervals; the planner turns nearby proposals into cuts; FFmpeg edits the source A/V timeline; a second scan checks the result; a guardian makes the final call.</div>
+    <p class="footer-note">Prepared from the active project code and current local demo behavior on October 22, 2026. For deployment details and the formal specification, see <code>docs/setup/CLOUD_DEPLOYMENT.md</code>, <code>docs/design/PRD.md</code>, and <code>docs/design/PurePlay_SDS.md</code>.</p>
+  </section>
+</body>
+</html>

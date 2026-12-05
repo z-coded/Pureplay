@@ -483,25 +483,65 @@ export function onUserVideosSnapshot(userId, callback) {
   }
 }
 
-/**
- * Admin: Approve a video (SDS §2.6.4 — Admin Override).
- * Updates status from Flagged/Pending → Approved.
- */
-export async function approveVideo(videoId) {
+/** Guardian approval after reviewing the processed output. */
+export async function approveVideo(videoId, approvedBy) {
   if (!videoId) return
 
+  const currentVideos = getLocalStoredVideos()
+  let video = currentVideos.find((item) => item.id === videoId)
+  if (!video && db) {
+    const snapshot = await withTimeout(getDoc(doc(db, VIDEOS_COLLECTION, videoId)), 2000)
+    if (snapshot.exists()) video = { id: snapshot.id, ...snapshot.data() }
+  }
+  if (!video) throw new Error('Processed video not found. Refresh the review queue and try again.')
+  const verified = video.ai_analysis?.verification_passed === true
+  const demoPreview = video.ai_analysis?.demo_preview === true
+  if (!verified && !demoPreview) {
+    throw new Error('This output has not passed verification and is not eligible for approval.')
+  }
+
+  const approval = {
+    status: 'Approved',
+    guardian_approved_at: new Date().toISOString(),
+    guardian_approved_by: approvedBy || video.user_id,
+    guardian_override_unverified: !verified,
+  }
   // Update local store immediately
-  const localVideos = getLocalStoredVideos().map((v) =>
-    v.id === videoId ? { ...v, status: 'Approved' } : v,
+  const localVideos = currentVideos.map((item) =>
+    item.id === videoId ? { ...item, ...approval } : item,
   )
+  if (!localVideos.some((item) => item.id === videoId)) localVideos.unshift({ ...video, ...approval })
   saveLocalStoredVideos(localVideos)
 
   if (!db) return
   try {
     const videoRef = doc(db, VIDEOS_COLLECTION, videoId)
-    await updateDoc(videoRef, { status: 'Approved' })
+    await updateDoc(videoRef, approval)
   } catch (error) {
     console.warn('Firestore updateDoc failed, approved in local cache:', error)
+  }
+}
+
+/** Revoke a previous guardian approval and remove the video from the gallery. */
+export async function unapproveVideo(videoId) {
+  if (!videoId) return
+
+  const approval = {
+    status: 'Pending',
+    guardian_approved_at: null,
+    guardian_approved_by: null,
+    guardian_override_unverified: false,
+  }
+  const localVideos = getLocalStoredVideos().map((item) =>
+    item.id === videoId ? { ...item, ...approval } : item,
+  )
+  saveLocalStoredVideos(localVideos)
+
+  if (!db) return
+  try {
+    await updateDoc(doc(db, VIDEOS_COLLECTION, videoId), approval)
+  } catch (error) {
+    console.warn('Firestore approval revoke fallback to local cache:', error)
   }
 }
 

@@ -136,6 +136,38 @@ class CloudAPITest(unittest.TestCase):
         self.assertEqual(response.headers["access-control-allow-origin"], "https://pureplay.example")
         self.assertEqual(preflight("https://other.example").status_code, 400)
 
+    def test_sample_orchestration_uses_injected_runner(self):
+        calls = []
+
+        def runner(path, **kwargs):
+            calls.append((path, kwargs))
+            return {"status": "sampled", "path": path, "events": [{"reason": "kissing"}]}
+
+        app = create_app(
+            self.root, self.volume, self.submit_job,
+            lambda token: {"uid": token}, ["https://pureplay.example"], {"alice", "bob"},
+            sample_runner=runner,
+        )
+        client = TestClient(app)
+
+        response = client.post("/api/samples/run", headers=self.headers,
+                              files={"video": ("demo.mp4", b"demo-bytes", "video/mp4")})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["result"]["status"], "sampled")
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0][0].endswith("demo.mp4"))
+
+    def test_sample_orchestration_rejects_missing_video(self):
+        app = create_app(
+            self.root, self.volume, self.submit_job,
+            lambda token: {"uid": token}, ["https://pureplay.example"], {"alice", "bob"},
+            sample_runner=lambda path, **kwargs: {"status": "sampled"},
+        )
+        client = TestClient(app)
+        response = client.post("/api/samples/run", headers=self.headers, data={})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("video", response.json()["detail"].lower())
+
 
 if __name__ == "__main__":
     unittest.main()

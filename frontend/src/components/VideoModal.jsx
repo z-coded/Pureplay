@@ -56,7 +56,13 @@ export default function VideoModal({
     verdict.canPlay = false
     verdict.reason = 'A guardian must review this filtered video first.'
   }
-  const isSafe = moderationStatus(analysis) === 'Approved'
+  const isManualOverride = videoData?.guardian_override_unverified === true && videoData?.status === 'Approved'
+  if (isManualOverride) {
+    verdict.canPlay = true
+    verdict.label = 'Guardian-approved manual review'
+    verdict.reason = 'A guardian approved this demo preview after reviewing it. Automated verification still reported residual findings.'
+  }
+  const isSafe = !isManualOverride && moderationStatus(analysis) === 'Approved'
 
   return (
     <AnimatePresence>
@@ -181,7 +187,9 @@ export default function VideoModal({
                 key={`${activeUrl}_${streamMode}`}
                 src={activeUrl}
                 controls
-                autoPlay
+                autoPlay={false}
+                muted={false}
+                playsInline
                 className="max-h-[55vh] sm:max-h-[62vh] w-full object-contain"
               >
                 Your browser does not support HTML5 video.
@@ -200,6 +208,12 @@ export default function VideoModal({
                 <div className="mb-2 text-xs text-slate-600">
                   <p>{Number(analysis.removed_seconds || 0).toFixed(1)} seconds removed.
                     {' '}Review the full edited video before approving it for your child.</p>
+                  {analysis.audio_present && (
+                    <p className="mt-1 font-medium">
+                      Audio track included{analysis.audio_codec ? ` (${analysis.audio_codec})` : ''}.
+                      {' '}Start playback with the player controls to hear it.
+                    </p>
+                  )}
                   <details className="mt-1">
                     <summary className="cursor-pointer">Removed scenes and detection limits</summary>
                     <ul className="mt-2 list-disc pl-4">

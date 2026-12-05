@@ -153,7 +153,12 @@ function UploadPage() {
 
         setProgress(100)
         setUploadedVideoData(docResult)
-        setStatus(docResult.status === 'Approved' ? 'Analysis complete. Review the result before sharing.' : 'Analysis complete. This video requires review.')
+        const flagCount = Number(aiAnalysisVerdict?.flag_count ?? 0)
+        setStatus(aiAnalysisVerdict?.demo_preview
+          ? `Analysis complete. ${flagCount} flags in total. Unverified demo preview; guardian review required.`
+          : docResult.status === 'Approved'
+            ? 'Analysis complete. Review the result before sharing.'
+            : `Analysis complete. ${flagCount} flags in total. This video requires review.`)
         setUploadState('success')
 
         // Automatically launch the player with the censored video
@@ -178,8 +183,24 @@ function UploadPage() {
           setStatus(percent === 100 ? 'Upload complete. Waiting for analysis...' : `Uploading video: ${percent}%`)
         },
         onStatus: (message) => { setProgress(55); setStatus(message) },
+        onStage: ({ stage, progress: stageProgress, message }) => {
+          const uploadCompleteProgress = 50 + Number(stageProgress || 0) * 0.45
+          setProgress((current) => Math.max(
+            current, Math.min(95, Math.max(50, Math.round(uploadCompleteProgress))),
+          ))
+          setStatus(`${String(stage || 'inference').replaceAll('_', ' ')}: ${message}`)
+        },
       })
-      await finishUploadAndRegister(aiData.censored_video_url, aiData.guardrail_verdict)
+      const flagCount = Number(aiData.flag_count ?? aiData.flagged_scene_count ??
+        aiData.guardrail_verdict?.flag_count ?? aiData.guardrail_verdict?.removed_intervals?.length ?? 0)
+      if (flagCount > 0) {
+        setStatus(`Analysis complete. Detected ${flagCount} flag${flagCount === 1 ? '' : 's'} in total.`)
+      }
+      await finishUploadAndRegister(aiData.censored_video_url, {
+        ...aiData.guardrail_verdict,
+        flag_count: flagCount,
+        flagged_scene_count: flagCount,
+      })
     } catch (error) {
       if (error.name !== 'AbortError') {
         setStatus(error.message || 'AI processing failed. Please try again.')
@@ -455,7 +476,24 @@ function UploadPage() {
                       <div className="grid grid-cols-2 gap-2 text-xs font-mono text-slate-500">
                         <div>Size: {formatBytes(uploadedVideoData.file_size)}</div>
                         <div>Type: {uploadedVideoData.mime_type}</div>
+                        <div className="col-span-2 font-semibold text-slate-700">
+                          {Number(uploadedVideoData.ai_analysis?.flag_count ?? 0)} flags in total
+                        </div>
                       </div>
+                      {uploadedVideoData.ai_analysis?.flags?.length > 0 && (
+                        <details className="mt-3 border-t border-slate-200 pt-3 text-xs text-slate-700">
+                          <summary className="cursor-pointer font-semibold">
+                            Flag timestamps
+                          </summary>
+                          <ol className="mt-2 max-h-40 list-decimal space-y-1 overflow-y-auto pl-5 font-mono">
+                            {uploadedVideoData.ai_analysis.flags.map((flag) => (
+                              <li key={flag.flag}>
+                                {flag.start_time}–{flag.end_time}: {flag.reasons.join(', ')}
+                              </li>
+                            ))}
+                          </ol>
+                        </details>
+                      )}
                     </div>
                   )}
 

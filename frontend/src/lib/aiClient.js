@@ -19,7 +19,7 @@ function upload(url, body, token, onProgress, signal) {
       callback(value)
     }
     xhr.open('POST', url)
-    xhr.timeout = 120000
+    xhr.timeout = url.includes('/api/samples/run') ? 0 : 120000
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100))
@@ -63,7 +63,7 @@ function delay(ms, signal) {
   })
 }
 
-export async function analyzeVideo({ file, user, onProgress, onStatus, signal }) {
+export async function analyzeVideo({ file, user, onProgress, onStatus, onStage, signal }) {
   if (!aiBaseUrl) throw new Error('Set VITE_AI_API_URL in .env.local and restart the frontend, or set it in Vercel and redeploy.')
   let result
   if (aiMode === 'jobs') {
@@ -94,14 +94,51 @@ export async function analyzeVideo({ file, user, onProgress, onStatus, signal })
         : 'Video queued. Waiting for the processing worker.')
     }
     if (!completed) throw new Error('Processing exceeded the wait limit. Check the job in Modal before retrying.')
+  } else if (aiMode === 'local') {
+    const form = new FormData()
+    form.append('video', file)
+    const response = await upload(`${aiBaseUrl}/api/samples/run`, form, null, onProgress, signal)
+    if (response.run_id) {
+      onStatus('Upload complete. Initializing local inference...')
+      const deadline = Date.now() + 45 * 60 * 1000
+      let completed = false
+      while (Date.now() < deadline) {
+        const statusResponse = await fetch(
+          `${aiBaseUrl}/api/samples/runs/${response.run_id}`, { signal })
+        if (!statusResponse.ok) throw new Error(await errorMessage(statusResponse))
+        const run = await statusResponse.json()
+        onStage?.(run)
+        if (run.status === 'failed') throw new Error(run.error || 'Local inference failed.')
+        if (run.status === 'complete') {
+          result = run.result
+          completed = true
+          break
+        }
+        await delay(1000, signal)
+      }
+      if (!completed) throw new Error('Local inference exceeded the 45-minute wait limit.')
+    } else {
+      result = response.result || response
+    }
+    if (!result?.guardrail_verdict && !result?.events) {
+      throw new Error('The local GPU inference endpoint did not return a valid result.')
+    }
   } else {
     const form = new FormData()
     form.append('file', file)
     result = await upload(`${aiBaseUrl}/api/analyze-video?sample_fps=1.0`, form,
       null, onProgress, signal)
   }
-  if (!result?.success || !result.censored_video_url) {
+
+  const flagCount = Number(result?.flag_count ?? result?.flagged_scene_count ??
+    result?.guardrail_verdict?.flag_count ?? result?.guardrail_verdict?.removed_intervals?.length ?? 0)
+  const outputUrl = result?.censored_video_url || result?.output_path || result?.guardrail_verdict?.censored_video_url
+  if (!outputUrl) {
     throw new Error('Processing did not produce a video. The upload has not been approved.')
   }
-  return { ...result, censored_video_url: new URL(result.censored_video_url, `${aiBaseUrl}/`).href }
+  return {
+    ...result,
+    flag_count: Number.isFinite(flagCount) ? flagCount : 0,
+    censored_video_url: new URL(outputUrl, `${aiBaseUrl}/`).href,
+  }
 }

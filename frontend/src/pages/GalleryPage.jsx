@@ -66,7 +66,9 @@ function GalleryPage() {
 
   // Only videos with status === "Approved" are displayed
   const approvedVideos = useMemo(() => {
-    return videos.filter((v) => v.status === 'Approved' && v.ai_analysis?.verification_passed === true)
+    return videos.filter((video) => video.status === 'Approved' && (
+      video.ai_analysis?.verification_passed === true || video.guardian_override_unverified === true
+    ))
   }, [videos])
 
   const filtered = useMemo(() => {
@@ -104,7 +106,7 @@ function GalleryPage() {
             <span className="badge-emerald text-[11px] font-mono">Curated Vault</span>
           </div>
           <p className="mt-1 text-sm text-slate-600">
-            Verified child-safe video catalog thoroughly inspected by PurePlay AI engines.
+            Guardian-approved processed videos. Automated checks assist review but do not guarantee safety.
           </p>
         </div>
 
@@ -158,7 +160,7 @@ function GalleryPage() {
                 <div className="absolute top-3 left-3 z-20">
                   <span className="badge-emerald text-[11px] shadow-xs">
                     <CheckCircle className="h-3 w-3" />
-                    <span>Safe for All Ages</span>
+                    <span>{video.guardian_override_unverified ? 'Guardian reviewed' : 'Verified + approved'}</span>
                   </span>
                 </div>
 
@@ -192,7 +194,9 @@ function GalleryPage() {
                     {video.title || video.file_name}
                   </h3>
                   <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                    {video.description || 'Verified family content cleared by PurePlay multi-layer detection filters.'}
+                    {video.guardian_override_unverified
+                      ? 'Guardian manually approved this demo preview after reviewing the final video.'
+                      : video.description || 'Filtered output reviewed by a guardian.'}
                   </p>
                 </div>
 

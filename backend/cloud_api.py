@@ -9,11 +9,12 @@ import os
 import re
 import secrets
 import shutil
+import tempfile
 import time
 import uuid
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
@@ -65,11 +66,29 @@ def firebase_verifier(project_id):
     return verify
 
 
-def create_app(root, volume, submit_job, verify_token, origins, allowed_uids):
+def run_sample_inference(video_path, **kwargs):
+    """Process a single demo clip through the filtering pipeline."""
+    from filtered_pipeline import FilteringPipeline
+
+    path = Path(video_path)
+    output = path.with_name(f"{path.stem}_filtered.mp4")
+    pipeline = FilteringPipeline()
+    result = pipeline.process(str(path), str(output))
+    removed = len(result.get("guardrail_verdict", {}).get("removed_intervals", []))
+    result["flag_count"] = removed
+    result["flagged_scene_count"] = removed
+    result["status"] = "sample_processed"
+    result["source_path"] = str(path)
+    result["output_path"] = str(output)
+    return result
+
+
+def create_app(root, volume, submit_job, verify_token, origins, allowed_uids, sample_runner=None):
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     if not origins or "*" in origins or not allowed_uids:
         raise RuntimeError("Set explicit ALLOWED_ORIGINS and ALLOWED_USER_UIDS")
+    sample_runner = sample_runner or run_sample_inference
 
     api = FastAPI(title="PurePlay Cloud API", version="1.0")
     api.add_middleware(
@@ -112,7 +131,24 @@ def create_app(root, volume, submit_job, verify_token, origins, allowed_uids):
     def health():
         # Readiness of this lightweight API is distinct from model readiness.
         return {"status": "online", "mode": "jobs", "service": "PurePlay Cloud API",
-                "pipeline": "cuts-v1", "max_duration_seconds": 180}
+                "pipeline": "cuts-v1"}
+
+    @api.post("/api/samples/run")
+    async def run_sample(video: UploadFile | None = File(None), uid=Depends(current_uid)):
+        if video is None or not video.filename:
+            raise HTTPException(400, "A video file is required")
+        if Path(video.filename).suffix.lower() not in {".mp4", ".webm"}:
+            raise HTTPException(400, "Only .mp4 and .webm files are supported")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / Path(video.filename).name
+            source.write_bytes(await video.read())
+            try:
+                result = sample_runner(str(source), uid=uid, filename=video.filename)
+            except Exception as exc:
+                detail = getattr(exc, "detail", str(exc)) or type(exc).__name__
+                raise HTTPException(500, detail) from exc
+            return {"status": "ok", "result": result}
 
     @api.post("/api/jobs", status_code=202)
     async def submit(request: Request, uid=Depends(current_uid)):
