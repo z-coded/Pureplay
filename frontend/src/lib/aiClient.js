@@ -195,6 +195,8 @@ export const setPin = (user, profileId, pin, currentGuardianPin = '') =>
   apiRequest(user, '/api/pins/set', {
     method: 'POST', body: { profile_id: profileId, pin, current_guardian_pin: currentGuardianPin },
   })
+/** Forgot PIN: needs a sign-in from the last 5 minutes (see AuthContext.resetPins). */
+export const resetPins = (user) => apiRequest(user, '/api/pins/reset', { method: 'POST' })
 export const clearPin = (user, profileId, currentGuardianPin = '') =>
   apiRequest(user, '/api/pins/clear', {
     method: 'POST', body: { profile_id: profileId, current_guardian_pin: currentGuardianPin },

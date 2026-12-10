@@ -76,6 +76,37 @@ class CloudAPITest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/health").json()["mode"], "jobs")
         self.submit_job.assert_not_called()
 
+    def test_forgot_pin_needs_a_fresh_sign_in_and_clears_every_pin(self):
+        self.store.save_pins("alice", {"profiles": {"guardian_alice": "x", "kid": "y"},
+                                       "failures": 4, "locked_until": self.now[0] + 100})
+        reset = lambda: self.client.post("/api/pins/reset", headers=self.auth())  # noqa: E731
+        self.assertEqual(reset().status_code, 401)                      # no sign-in time
+        USERS["alice"]["auth_time"] = self.now[0] - 3600
+        self.addCleanup(USERS["alice"].pop, "auth_time")
+        self.assertEqual(reset().status_code, 401)                      # signed in an hour ago
+        USERS["alice"]["auth_time"] = self.now[0] - 30
+        self.assertEqual(reset().status_code, 200)                      # just re-entered the password
+        self.assertEqual(self.store.get_pins("alice"), {"profiles": {}, "failures": 0, "locked_until": 0})
+        self.assertEqual(self.store.activity[-1]["action"], "pin_reset")
+        self.assertEqual(self.client.get("/api/me", headers=self.auth()).json()["pins"], {})
+
+    def test_account_without_a_record_gets_one_on_first_request(self):
+        USERS["newcomer"] = {"uid": "newcomer", "email_verified": True, "email": "new@example.test"}
+        self.addCleanup(USERS.pop, "newcomer")
+        self.assertIsNone(self.store.get_user("newcomer"))
+        self.assertEqual(self.client.get("/api/me", headers=self.auth("newcomer")).status_code, 200)
+        record = self.store.get_user("newcomer")
+        self.assertEqual((record["uid"], record["role"], record["suspended"], record["email"]),
+                         ("newcomer", "guardian", False, "new@example.test"))
+
+    def test_server_errors_reach_the_browser_with_cors_headers(self):
+        # e.g. Firestore disabled: the browser must see a 500, not a CORS "network" failure.
+        with patch.object(self.store, "get_user", side_effect=RuntimeError("Firestore API disabled")):
+            response = self.client.get("/api/me", headers={**self.auth(), "Origin": "https://pureplay.example"})
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.headers.get("access-control-allow-origin"), "https://pureplay.example")
+        self.assertIn("internal error", response.json()["detail"])
+
     def test_firebase_project_issuer_and_subject_validation(self):
         verifier = firebase_verifier("pureplay-test")
         claims = {"iss": "https://securetoken.google.com/pureplay-test",

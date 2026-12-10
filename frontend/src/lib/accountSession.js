@@ -53,9 +53,11 @@ export function createSessionLoader({ storage, readProfiles, publish, onError = 
       if (!user) return
       let stored = readCache(storage, user.uid)
       let canSaveRemote = false
+      let cloudEmpty = false
       try {
         const remote = await readProfiles(user.uid)
         if (remote !== undefined) stored = remote
+        cloudEmpty = remote === undefined
         canSaveRemote = true
       } catch (error) {
         onError(error)
@@ -70,7 +72,8 @@ export function createSessionLoader({ storage, readProfiles, publish, onError = 
       const activeProfileId = profiles.some((p) => p.id === savedActive) ? savedActive : profiles[0].id
       storage.setItem(profileKey(user.uid), JSON.stringify(profiles))
       storage.setItem(activeKey(user.uid), activeProfileId)
-      publish({ user, profiles, activeProfileId, loading: false, canSaveRemote, dirty: false })
+      // Nothing in the cloud yet (new account, or earlier saves were blocked): upload these now.
+      publish({ user, profiles, activeProfileId, loading: false, canSaveRemote, dirty: canSaveRemote && cloudEmpty })
     },
     cancel() { generation += 1 },
   }

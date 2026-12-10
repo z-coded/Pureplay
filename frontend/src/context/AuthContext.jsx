@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -51,7 +52,17 @@ export function AuthProvider({ children }) {
       readProfiles: async (uid) => {
         if (!db) throw new Error('Firebase is not configured')
         const snapshot = await getDoc(doc(db, 'users', uid))
-        return snapshot.exists() ? snapshot.data().profiles : undefined
+        if (snapshot.exists()) return snapshot.data().profiles
+        // Accounts made while the database was unavailable have no record yet; without
+        // one, the rules refuse every later profile save.
+        const current = auth?.currentUser
+        if (current?.uid === uid) {
+          await ensureUserDocument({
+            uid, email: current.email,
+            displayName: current.displayName || current.email?.split('@')[0],
+          }).catch((error) => console.error('Could not create the account record:', error))
+        }
+        return undefined
       },
       onError: (error) => console.error('Could not load account profiles:', error),
     })
@@ -161,6 +172,26 @@ export function AuthProvider({ children }) {
     if (String(newPassword).length < 6) throw new Error('The new password must have at least 6 characters.')
     await reauthenticateWithCredential(current, EmailAuthProvider.credential(current.email, currentPassword))
     await updatePassword(current, newPassword)
+  }
+
+  /** Forgot PIN: confirm the account password (or Google), then clear every household PIN. */
+  const resetPins = async (password = '') => {
+    const current = auth?.currentUser
+    if (!current) throw new Error('Sign in first')
+    if (current.providerData.some((p) => p.providerId === 'password')) {
+      if (!password) throw new Error('Enter your account password.')
+      try {
+        await reauthenticateWithCredential(current, EmailAuthProvider.credential(current.email, password))
+      } catch (error) {
+        throw new Error(['auth/wrong-password', 'auth/invalid-credential'].includes(error.code)
+          ? 'That password is not correct.' : 'Could not confirm your password. Try again.')
+      }
+    } else {
+      await reauthenticateWithPopup(current, googleProvider)
+    }
+    await current.getIdToken(true) // carry the new sign-in time to the server
+    await api.resetPins(current)
+    await refreshAccount()
   }
 
   /** Display name and weekly-digest preference; the only account fields the browser may write. */
@@ -283,6 +314,7 @@ export function AuthProvider({ children }) {
     resetPassword,
     resendVerification,
     changePassword,
+    resetPins,
     updateAccount,
     readAccountSettings,
     signInWithGoogle,

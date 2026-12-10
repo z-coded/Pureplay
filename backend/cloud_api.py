@@ -18,7 +18,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 try:
@@ -32,6 +32,8 @@ MAX_UPLOAD_BYTES = 1024 * MB
 MAX_STORED_BYTES = 20 * 1024 * MB
 ACCOUNT_STORAGE_BYTES = 3 * 1024 * MB
 DAILY_JOBS = 10
+# Forgot-PIN reset needs a sign-in (password or Google) this recent.
+RECENT_SIGN_IN_SECONDS = 5 * 60
 JOB_DEADLINE_SECONDS = 2 * 60 * 60
 UPLOAD_EXPIRY_SECONDS = 24 * 60 * 60
 EXTENSIONS = {".mp4": "video/mp4", ".webm": "video/webm",
@@ -121,6 +123,19 @@ def create_app(root, volume, submit_job, verify_token, origins, store, clock=tim
         raise RuntimeError("Set explicit ALLOWED_ORIGINS")
 
     api = FastAPI(title="PurePlay Cloud API", version="2.0")
+
+    # Registered before CORS so CORS wraps it: an unexpected error still reaches the
+    # browser as a readable 500 instead of looking like a network failure.
+    @api.middleware("http")
+    async def readable_errors(request: Request, call_next):
+        try:
+            return await call_next(request)
+        except Exception as error:
+            print(f"Unhandled error on {request.method} {request.url.path}: {error!r}", flush=True)
+            return JSONResponse({"detail": "The PurePlay service hit an internal error. "
+                                           "Try again in a minute; if it persists, contact the administrator."},
+                                status_code=500)
+
     api.add_middleware(
         CORSMiddleware, allow_origins=origins,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
@@ -137,14 +152,23 @@ def create_app(root, volume, submit_job, verify_token, origins, store, clock=tim
             claims = verify_token(token)
         except Exception:
             raise HTTPException(401, "Login expired or invalid; sign in again") from None
-        record = store.get_user(claims["uid"]) or {}
+        record = store.get_user(claims["uid"])
+        if record is None:
+            # First request from an account without a record (e.g. registered while the
+            # database was unavailable): create the same record sign-up would have made.
+            email = claims.get("email", "")
+            record = {"id": claims["uid"], "uid": claims["uid"], "email": email,
+                      "display_name": claims.get("name") or email.split("@")[0],
+                      "role": "guardian", "suspended": False,
+                      "created_at": datetime.fromtimestamp(clock(), timezone.utc).isoformat()}
+            store.update_user(claims["uid"], record)
         if record.get("suspended"):
             raise HTTPException(403, "This account is suspended")
         provider = (claims.get("firebase") or {}).get("sign_in_provider")
         return {"uid": claims["uid"], "email": claims.get("email", ""),
                 "admin": claims.get("admin") is True,
                 "verified": claims.get("email_verified") is True or provider == "google.com",
-                "record": record}
+                "auth_time": claims.get("auth_time"), "record": record}
 
     def admin_user(user=Depends(current_user)):
         if not user["admin"]:
@@ -495,6 +519,21 @@ def create_app(root, volume, submit_job, verify_token, origins, store, clock=tim
         profiles.pop(body.profile_id, None)
         store.save_pins(user["uid"], {**pins, "profiles": profiles})
         store.log(user["uid"], "pin_cleared", {"profile_id": body.profile_id})
+        return {"ok": True}
+
+    @api.post("/api/pins/reset")
+    def reset_pins(user=Depends(current_user)):
+        """Forgot PIN: the account owner proves who they are by signing in again.
+
+        A child on the device does not know the account password, so a fresh
+        sign-in is what stands in for the PIN here. All household PINs and the
+        failure counter are cleared; the next guardian unlock sets a new PIN.
+        """
+        auth_time = user.get("auth_time")
+        if not isinstance(auth_time, (int, float)) or clock() - auth_time > RECENT_SIGN_IN_SECONDS:
+            raise HTTPException(401, "Confirm your account password again to reset the PIN")
+        store.save_pins(user["uid"], {"profiles": {}, "failures": 0, "locked_until": 0})
+        store.log(user["uid"], "pin_reset", {})
         return {"ok": True}
 
     # ------------------------------------------------------------ administrator

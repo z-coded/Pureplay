@@ -56,3 +56,7 @@ Thumbs.db
 
 # Production packages built by scripts/package_release.py
 release/
+
+# Firebase / Google service-account keys
+*firebase-adminsdk*.json
+service-account*.json

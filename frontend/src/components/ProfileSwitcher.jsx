@@ -4,12 +4,25 @@ import { User, Lock, ChevronDown, Check } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 
 export default function ProfileSwitcher() {
-  const { profiles, activeProfile, switchProfile, hasPin, needsPinFor } = useAuth()
+  const { profiles, activeProfile, switchProfile, hasPin, needsPinFor, resetPins, user } = useAuth()
   const [busy, setBusy] = useState(false)
   const [isOpen, setIsOpen] = useState(false)
   const [pendingProfile, setPendingProfile] = useState(null)
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
+  const [forgot, setForgot] = useState(false)
+  const [password, setPassword] = useState('')
+  const [notice, setNotice] = useState('')
+  const usesPassword = user?.providerData?.some((p) => p.providerId === 'password') ?? true
+
+  const closePin = () => {
+    setPendingProfile(null)
+    setPin('')
+    setError('')
+    setForgot(false)
+    setPassword('')
+    setNotice('')
+  }
 
   const handleSwitch = async (profile) => {
     if (profile.id === activeProfile?.id) {
@@ -19,9 +32,8 @@ export default function ProfileSwitcher() {
     // PIN rules (checked by the API): leaving a Child/Teen profile for the
     // Guardian profile, a target with its own PIN, or leaving a locked profile.
     if (needsPinFor(profile)) {
+      closePin()
       setPendingProfile(profile)
-      setPin('')
-      setError('')
     } else {
       await switchProfile(profile.id)
       setIsOpen(false)
@@ -34,16 +46,49 @@ export default function ProfileSwitcher() {
     const result = await switchProfile(pendingProfile.id, pin)
     setBusy(false)
     if (result.success) {
-      setPendingProfile(null)
+      closePin()
       setIsOpen(false)
-      setPin('')
-      setError('')
     } else {
       setError(result.error || 'Incorrect PIN')
     }
   }
 
+  // Forgot PIN: the account password (or Google) proves the guardian; a child does not know it.
+  const confirmReset = async () => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await resetPins(password)
+      setForgot(false)
+      setPassword('')
+      setPin('')
+      setNotice('PIN reset. Choose a new 4-6 digit PIN to continue.')
+    } catch (reason) {
+      setError(reason.message || 'Could not reset the PIN')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (profiles.length === 0) return null
+  // A guardian unlock with no PIN stored yet sets the PIN (business rule BR-02).
+  const guardian = profiles.find((p) => p.type === 'guardian')
+  const creating = Boolean(pendingProfile?.type === 'guardian' && guardian && !hasPin(guardian.id))
+
+  let heading = 'Enter Security PIN'
+  let hint = pendingProfile?.type === 'guardian'
+    ? 'Guardian passcode required'
+    : `Restricted access for ${pendingProfile?.name}`
+  if (forgot) {
+    heading = 'Reset the PIN'
+    hint = usesPassword
+      ? 'Confirm your account password. Every profile PIN is cleared.'
+      : 'Confirm with your Google account. Every profile PIN is cleared.'
+  } else if (creating) {
+    heading = 'Create a guardian PIN'
+    hint = 'No PIN is set yet. The 4-6 digits you enter become your guardian PIN.'
+  }
 
   return (
     <div className="relative">
@@ -93,57 +138,111 @@ export default function ProfileSwitcher() {
                 <div className="p-4 space-y-4">
                   <div className="text-center">
                     <Lock className="mx-auto h-8 w-8 text-indigo-600 mb-2" />
-                    <h3 className="text-sm font-bold text-slate-900">Enter Security PIN</h3>
-                    <p className="text-xs text-slate-500">
-                      {pendingProfile.type === 'guardian'
-                        ? 'Guardian passcode required'
-                        : `Restricted access for ${pendingProfile.name}`}
-                    </p>
+                    <h3 className="text-sm font-bold text-slate-900">{heading}</h3>
+                    <p className="text-xs text-slate-500">{hint}</p>
                   </div>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      confirmPin()
-                    }}
-                    className="space-y-4"
-                  >
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={6}
-                      autoFocus
-                      value={pin}
-                      onChange={(e) => {
-                        const val = e.target.value.replace(/\D/g, '').slice(0, 6)
-                        setPin(val)
-                        setError('')
+                  {notice && <p className="text-[11px] text-emerald-700 text-center font-medium">{notice}</p>}
+                  {forgot ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        confirmReset()
                       }}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-center text-xl tracking-[0.4em] font-mono text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
-                      placeholder="••••••"
-                    />
-                    {error && <p className="text-[11px] text-rose-600 text-center font-medium">{error}</p>}
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPendingProfile(null)
-                          setPin('')
+                      className="space-y-3"
+                    >
+                      {usesPassword && (
+                        <>
+                          <label htmlFor="pin-reset-password" className="sr-only">Account password</label>
+                          <input
+                            id="pin-reset-password"
+                            type="password"
+                            autoComplete="current-password"
+                            autoFocus
+                            value={password}
+                            onChange={(e) => {
+                              setPassword(e.target.value)
+                              setError('')
+                            }}
+                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                            placeholder="Account password"
+                          />
+                        </>
+                      )}
+                      {error && <p className="text-[11px] text-rose-600 text-center font-medium">{error}</p>}
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForgot(false)
+                            setPassword('')
+                            setError('')
+                          }}
+                          className="btn-secondary flex-1 text-xs py-1.5"
+                        >
+                          Back
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={(usesPassword && !password) || busy}
+                          className="btn-primary flex-1 text-xs py-1.5 disabled:opacity-50"
+                        >
+                          {busy ? 'Checking…' : usesPassword ? 'Reset PIN' : 'Confirm with Google'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        confirmPin()
+                      }}
+                      className="space-y-4"
+                    >
+                      <label htmlFor="profile-pin" className="sr-only">PIN</label>
+                      <input
+                        id="profile-pin"
+                        type="password"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={6}
+                        autoFocus
+                        value={pin}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, '').slice(0, 6)
+                          setPin(val)
                           setError('')
                         }}
-                        className="btn-secondary flex-1 text-xs py-1.5"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={!pin || busy}
-                        className="btn-primary flex-1 text-xs py-1.5 disabled:opacity-50"
-                      >
-                        {busy ? 'Checking…' : 'Verify'}
-                      </button>
-                    </div>
-                  </form>
+                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-center text-xl tracking-[0.4em] font-mono text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                        placeholder="••••••"
+                      />
+                      {error && <p className="text-[11px] text-rose-600 text-center font-medium">{error}</p>}
+                      <div className="flex gap-2">
+                        <button type="button" onClick={closePin} className="btn-secondary flex-1 text-xs py-1.5">
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={!pin || busy}
+                          className="btn-primary flex-1 text-xs py-1.5 disabled:opacity-50"
+                        >
+                          {busy ? 'Checking…' : creating ? 'Set PIN' : 'Verify'}
+                        </button>
+                      </div>
+                      {!creating && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForgot(true)
+                            setError('')
+                            setNotice('')
+                          }}
+                          className="w-full text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
+                        >
+                          Forgot PIN?
+                        </button>
+                      )}
+                    </form>
+                  )}
                 </div>
               )}
             </Motion.div>

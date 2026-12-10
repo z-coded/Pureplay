@@ -22,6 +22,7 @@ async function authActions(errorCode, configured = true) {
       EmailAuthProvider: { credential() {} },
       GoogleAuthProvider: class { setCustomParameters() {} },
       reauthenticateWithCredential: unexpected,
+      reauthenticateWithPopup: unexpected,
       updatePassword: unexpected,
       createUserWithEmailAndPassword: reject,
       onAuthStateChanged() {},

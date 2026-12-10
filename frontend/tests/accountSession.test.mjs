@@ -24,7 +24,9 @@ test('switching accounts creates an owned guardian, without copying another hous
   await loader.load(bob)
   assert.deepEqual(states.at(-1).profiles.map((p) => p.id), ['guardian_bob'])
   assert.equal(states.at(-1).profiles[0].name, 'Bob (Guardian)')
-  assert.equal(states.at(-1).dirty, false)
+  // The cloud has no household for Bob yet, so the new guardian is uploaded straight away.
+  assert.equal(states.at(-1).dirty, true)
+  assert.equal(states.at(-1).canSaveRemote, true)
   await loader.load(alice)
   assert.equal(states.at(-1).profiles.length, 2)
 })
