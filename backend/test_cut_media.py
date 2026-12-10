@@ -41,7 +41,9 @@ class CutPlanTest(unittest.TestCase):
                        {"word": "shit", "start": 8.5, "end": 9}]},
             {"start": 12, "end": 14, "text": "damn"},
         ]}
-        self.assertEqual(speech_events(transcript), [
+        events = speech_events(transcript)
+        self.assertEqual([(e["severity"], e["labels"]) for e in events], [("moderate", ["shit"]), ("mild", ["damn"])])
+        self.assertEqual([{k: e[k] for k in ("start", "end", "reason")} for e in events], [
             {"start": 8.5, "end": 9, "reason": "swearing"},
             {"start": 12, "end": 14, "reason": "swearing"},
         ])

@@ -27,7 +27,7 @@ Open https://console.firebase.google.com/ and select the project used by PurePla
 1. Open Project settings (gear icon) > General and copy the **Project ID**.
 2. Open Authentication > Sign-in method. Enable **Email/Password** if it is not already enabled.
 3. Open Authentication > Users. If you already have a login account, use it. Otherwise choose **Add user** and create an email/password account.
-4. Copy that account's **User UID**. This is not your email address or the Firebase Project ID.
+4. Open **Project settings > Service accounts > Generate new private key** and keep the downloaded JSON file private.
 5. Open Authentication > Settings > Authorized domains. Add **localhost** if absent.
 
 Use this real email/password account when you test the app. The simulated demo login cannot authenticate to Modal. The passwords stay in Firebase; they do not go in the Modal secret.
@@ -42,9 +42,13 @@ Name the secret exactly **pureplay-config**. Add:
 | --- | --- |
 | `FIREBASE_PROJECT_ID` | The Project ID from step 2 |
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` |
-| `ALLOWED_USER_UIDS` | Your User UID from step 2 |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | The whole content of the JSON key from step 2 |
 
-Save it. Use no quotes around the values in the dashboard. You do not need a Firebase service-account JSON key, OpenAI API key, Docker setting or port setting.
+Save it. Use no quotes around the values in the dashboard. You do not need an OpenAI API key, Docker setting or port setting. Optional `SMTP_*` keys (host, port, user, password, from) enable the weekly digest email.
+
+Deploy the Firestore rules and indexes (`npx firebase-tools deploy --only firestore` in `frontend/`), then make your
+account an administrator with `scripts/set_admin.py --key <json> --email <you>`. Any verified account can upload; there
+is no UID allow-list.
 
 Open Modal Settings > Usage & Billing, check your account's actual credit allowance, and configure a Workspace budget within the allowance. Check whether its displayed limit applies before or after credits. If a separate spend-limit control is offered, set it to zero to avoid planned overage. The included worker is CPU-only, allows one worker container and scales to zero when idle; storage also needs monitoring.
 
@@ -102,14 +106,14 @@ The initial upload may take longer because the worker starts and loads models. A
 ## Common issues
 
 - **Token missing in the terminal:** repeat `modal setup`, using the same workspace as the secret.
-- **Secret not found:** check the name `pureplay-config`, all three keys, and the `main` environment.
+- **Secret not found:** check the name `pureplay-config`, the three required keys, and the `main` environment.
 - **401:** sign into a real Firebase account; check the matching Project ID.
-- **403:** check the account UID in `ALLOWED_USER_UIDS`.
+- **403:** verify your email address; check the account is not suspended.
 - **CORS/network error:** use `http://localhost:5173`; check the exact origins above. Redeploy Modal after editing the secret.
 - **Frontend unavailable:** start Vite, or check whether another process already occupies port 5173.
 - **API unavailable:** check the generated backend URL and restart Vite after saving `.env.local`.
 - **Worker failure:** read Modal's worker logs; start with a short clip with speech.
 
-Processed media remains in the Modal Volume until deleted. Removing a vault entry currently does not remove the corresponding Modal files. After testing, remove unneeded completed job folders through Modal > Volumes > pureplay-media > jobs. Do not remove a job while it is running. Full playback URLs act as access links; anyone who has one can play that video.
+Processed media remains in the Modal Volume until you delete the video in the app, which also removes its files. Full playback URLs act as access links; anyone who has one can play that video.
 
 Local checks cover the API contract and frontend build. Authentication to your real Firebase project, the remote image build and real model inference must still be checked after deployment.

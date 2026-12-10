@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Navigate, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { ShieldAlert, ArrowRight, Lock, LayoutDashboard, Users, UserCheck } from 'lucide-react'
-import { motion } from 'framer-motion'
+import { motion as Motion } from 'framer-motion'
 
 function ProtectedRoute({ children, allowedRoles, uploadGate = false }) {
   const { user, loading, role, activeProfile, profiles, switchProfile, createProfile } = useAuth()
@@ -20,7 +20,7 @@ function ProtectedRoute({ children, allowedRoles, uploadGate = false }) {
   if (uploadGate && (activeProfile?.type === 'child' || activeProfile?.type === 'teen')) {
     const guardianProfile = profiles.find((p) => p.type === 'guardian')
 
-    const handleDirectSwitch = () => {
+    const handleDirectSwitch = async () => {
       // Switching to guardian from child/junior ALWAYS requires entering the passcode
       if (!showPinInput) {
         setShowPinInput(true)
@@ -28,7 +28,7 @@ function ProtectedRoute({ children, allowedRoles, uploadGate = false }) {
       }
 
       if (guardianProfile) {
-        const res = switchProfile(guardianProfile.id, pinInput)
+        const res = await switchProfile(guardianProfile.id, pinInput)
         if (!res.success) {
           setPinError(res.error || 'Could not switch profile.')
         }
@@ -36,23 +36,22 @@ function ProtectedRoute({ children, allowedRoles, uploadGate = false }) {
         const newGuardian = createProfile({
           name: user?.displayName ? `${user.displayName} (Guardian)` : 'Guardian (Parent)',
           type: 'guardian',
-          pin: '',
-          policy: { nudity: 0.85, violence: 0.85, profanity: 0.90 },
+          policy: { nudity: 0.8, profanity: 0.9, kissing: false },
         })
         if (newGuardian?.id) {
-          switchProfile(newGuardian.id)
+          await switchProfile(newGuardian.id)
         }
       }
     }
 
-    const handlePinSubmit = (e) => {
+    const handlePinSubmit = async (e) => {
       e.preventDefault()
       if (!pinInput.trim()) {
         setPinError('Please enter your guardian passcode.')
         return
       }
       if (guardianProfile) {
-        const res = switchProfile(guardianProfile.id, pinInput)
+        const res = await switchProfile(guardianProfile.id, pinInput)
         if (!res.success) {
           setPinError(res.error || 'Incorrect passcode. Please try again.')
         }
@@ -61,7 +60,7 @@ function ProtectedRoute({ children, allowedRoles, uploadGate = false }) {
 
     return (
       <div className="mx-auto mt-8 max-w-xl px-4">
-        <motion.div
+        <Motion.div
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           className="rounded-3xl border border-slate-200 bg-white p-8 sm:p-10 text-center shadow-lg"
@@ -173,7 +172,7 @@ function ProtectedRoute({ children, allowedRoles, uploadGate = false }) {
               </Link>
             </div>
           </div>
-        </motion.div>
+        </Motion.div>
       </div>
     )
   }

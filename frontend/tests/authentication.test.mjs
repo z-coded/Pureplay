@@ -19,7 +19,10 @@ async function authActions(errorCode, configured = true) {
     react: React,
     'react/jsx-runtime': jsxRuntime,
     'firebase/auth': {
+      EmailAuthProvider: { credential() {} },
       GoogleAuthProvider: class { setCustomParameters() {} },
+      reauthenticateWithCredential: unexpected,
+      updatePassword: unexpected,
       createUserWithEmailAndPassword: reject,
       onAuthStateChanged() {},
       sendEmailVerification: unexpected,
@@ -34,6 +37,10 @@ async function authActions(errorCode, configured = true) {
     '../data/mockData.js': { defaultPolicy: {} },
     '../lib/adminStorage.js': { ensureUserDocument: unexpected },
     '../lib/accountSession.js': accountSession,
+    // The account API is never reached in these failure paths; local mode keeps it offline.
+    '../lib/aiClient.js': {
+      aiMode: 'local', aiBaseUrl: '', getMe: unexpected, setPin: unexpected, verifyPin: unexpected, clearPin: unexpected,
+    },
   }
   const module = new SourceTextModule(compiled.code, {
     initializeImportMeta(meta) { meta.env = {} },

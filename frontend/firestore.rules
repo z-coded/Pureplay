@@ -1,0 +1,57 @@
+rules_version = '2';
+// PurePlay Firestore Security Rules.
+// The browser may read its own records and edit its own profile list. Every
+// write that affects safety (video status, approvals, PINs, suspension, admin
+// settings, activity log) is made by the PurePlay API with the Admin SDK,
+// which these rules do not apply to.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+
+    match /users/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(
+             ['id', 'uid', 'email', 'display_name', 'role', 'suspended', 'created_at', 'profiles'])
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'guardian'
+        && request.resource.data.suspended == false;
+      allow update: if isSelf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['profiles', 'display_name', 'digest_opt_out'])
+        && (!('profiles' in request.resource.data) || request.resource.data.profiles is list)
+        && (!('profiles' in request.resource.data) || request.resource.data.profiles.size() <= 12);
+      allow delete: if false;
+    }
+
+    match /videos/{videoId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.user_id == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /activity/{entryId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /digests/{digestId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /settings/{name} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /pins/{uid} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

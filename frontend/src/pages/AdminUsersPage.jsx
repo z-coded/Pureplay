@@ -1,37 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
 import StatCard from '../components/StatCard.jsx'
-import { onUsersSnapshot, onVideosSnapshot, setUserSuspended } from '../lib/adminStorage.js'
+import { onUsersSnapshot, onVideosSnapshot, setUserSuspended, setUserAdmin, askReason } from '../lib/adminStorage.js'
+import { useAuth } from '../context/AuthContext.jsx'
 import { Users, Search, ShieldCheck, ShieldAlert } from 'lucide-react'
 
 function AdminUsersPage() {
-  const [users, setUsers] = useState([])
+  const { user: me } = useAuth()
+  const [users, setUsers] = useState(null)
   const [videos, setVideos] = useState([])
-  const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('all')
+  const [busyId, setBusyId] = useState(null)
+  const [error, setError] = useState('')
+  const loading = users === null
 
   useEffect(() => {
-    const unsubUsers = onUsersSnapshot((items) => {
-      setUsers(items || [])
-      setLoading(false)
-    })
-
-    const unsubVideos = onVideosSnapshot((items) => {
-      setVideos(items || [])
-    })
-
-    const timer = setTimeout(() => setLoading(false), 1200)
-
+    const unsubUsers = onUsersSnapshot(setUsers, (err) => setError(err.message))
+    const unsubVideos = onVideosSnapshot(setVideos)
     return () => {
       unsubUsers()
       unsubVideos()
-      clearTimeout(timer)
     }
   }, [])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return users.filter((u) => {
+    return (users || []).filter((u) => {
       if (status === 'active' && u.suspended) return false
       if (status === 'suspended' && !u.suspended) return false
       if (!q) return true
@@ -41,16 +35,30 @@ function AdminUsersPage() {
     })
   }, [users, query, status])
 
-  const suspendedCount = users.filter((u) => u.suspended).length
+  const allUsers = users || []
+  const suspendedCount = allUsers.filter((u) => u.suspended).length
 
-  const toggleSuspend = async (user) => {
+  const run = async (u, action, question) => {
+    const reason = askReason(question)
+    if (reason === null) return
     try {
-      await setUserSuspended(user.id, !user.suspended)
+      setBusyId(u.id)
+      setError('')
+      await action(reason)
     } catch (err) {
-      console.error('Error updating suspend state:', err)
-      alert('Failed to update user suspension status.')
+      setError(err.message)
+    } finally {
+      setBusyId(null)
     }
   }
+
+  const toggleSuspend = (u) =>
+    run(u, (reason) => setUserSuspended(u.id, !u.suspended, reason),
+      u.suspended ? `Reinstate ${u.email}?` : `Suspend ${u.email}? They will be signed out and cannot upload.`)
+
+  const toggleAdmin = (u) =>
+    run(u, (reason) => setUserAdmin(u.id, u.role !== 'admin', reason),
+      u.role === 'admin' ? `Remove administrator role from ${u.email}?` : `Make ${u.email} an administrator?`)
 
   if (loading) {
     return (
@@ -80,11 +88,13 @@ function AdminUsersPage() {
 
       {/* Stats Row */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Registered Accounts" value={users.length} icon={Users} subtitle="All platform users" />
-        <StatCard label="Active Accounts" value={users.length - suspendedCount} tone="emerald" icon={ShieldCheck} subtitle="In good standing" />
+        <StatCard label="Registered Accounts" value={allUsers.length} icon={Users} subtitle="All platform users" />
+        <StatCard label="Active Accounts" value={allUsers.length - suspendedCount} tone="emerald" icon={ShieldCheck} subtitle="In good standing" />
         <StatCard label="Suspended Accounts" value={suspendedCount} tone="rose" icon={ShieldAlert} subtitle="Restricted access" />
         <StatCard label="Media Assets Logged" value={videos.length} tone="violet" icon={Users} subtitle="Firestore documents" />
       </section>
+
+      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
 
       {/* User Table Card */}
       <section className="glass-card rounded-2xl p-6">
@@ -169,9 +179,20 @@ function AdminUsersPage() {
                         </span>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <button
+                    <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                      {u.id !== me?.uid && (
+                        <button
+                          type="button"
+                          disabled={busyId === u.id}
+                          onClick={() => toggleAdmin(u)}
+                          className="rounded-lg px-2.5 py-1 text-xs font-semibold border border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 disabled:opacity-50"
+                        >
+                          {role === 'admin' ? 'Remove admin' : 'Make admin'}
+                        </button>
+                      )}
+                      {u.id !== me?.uid && <button
                         type="button"
+                        disabled={busyId === u.id}
                         onClick={() => toggleSuspend(u)}
                         className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-all ${
                           u.suspended
@@ -179,8 +200,8 @@ function AdminUsersPage() {
                             : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
                         }`}
                       >
-                        {u.suspended ? 'Reinstate Account' : 'Suspend Account'}
-                      </button>
+                        {u.suspended ? 'Reinstate' : 'Suspend'}
+                      </button>}
                     </td>
                   </tr>
                 )
@@ -194,7 +215,7 @@ function AdminUsersPage() {
       </section>
 
       <p className="text-[11px] text-slate-400 font-mono">
-        Directory records and suspension flags synchronize directly with Firebase Cloud Firestore.
+        Suspension and roles are changed by the PurePlay API (Firebase Admin SDK); the browser cannot write them.
       </p>
     </div>
   )

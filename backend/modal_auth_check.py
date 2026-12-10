@@ -21,7 +21,10 @@ def check():
     result = {
         "firebase_project_id": project,
         "project_has_surrounding_whitespace": project != project.strip(),
-        "allowlist_entries": len([uid for uid in os.environ.get("ALLOWED_USER_UIDS", "").split(",") if uid.strip()]),
+        "service_account_configured": bool(os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()),
+        "service_account_project_matches": json.loads(
+            os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON") or "{}").get("project_id") == project.strip(),
+        "smtp_configured": bool(os.environ.get("SMTP_HOST", "").strip()),
     }
     try:
         with urllib.request.urlopen(

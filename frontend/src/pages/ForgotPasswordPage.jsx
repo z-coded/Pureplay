@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { getFirebaseAuthMessage } from '../utils/firebaseAuthErrors.js'
 import { KeyRound, ArrowLeft, Mail, Loader2, CheckCircle2, AlertCircle } from 'lucide-react'
-import { motion } from 'framer-motion'
+import { motion as Motion } from 'framer-motion'
 
 function ForgotPasswordPage() {
   const { resetPassword } = useAuth()
@@ -29,7 +29,7 @@ function ForgotPasswordPage() {
 
   return (
     <div className="min-h-[80vh] flex items-center justify-center px-4">
-      <motion.div
+      <Motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl backdrop-blur-xl relative overflow-hidden"
@@ -104,7 +104,7 @@ function ForgotPasswordPage() {
             </Link>
           </div>
         </div>
-      </motion.div>
+      </Motion.div>
     </div>
   )
 }

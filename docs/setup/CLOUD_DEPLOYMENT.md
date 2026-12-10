@@ -12,12 +12,13 @@ Recommendation: Vercel for React, Modal for the Python API and processing, and a
 
 ## Deploy the included code
 
-### 1. Collect three configuration values
+### 1. Collect the configuration values
 
 Use the Firebase project already configured for PurePlay:
 
 - **FIREBASE_PROJECT_ID:** Firebase Console > Project settings > General > Project ID. Use the project ID, not the numeric project number or app ID.
-- **ALLOWED_USER_UIDS:** Firebase Console > Authentication > Users > copy your account's UID. If there is no account yet, use Add user with email/password and enable Email/Password under Authentication > Sign-in method. You will log into PurePlay with this account. Additional allowed UIDs are comma-separated.
+- **FIREBASE_SERVICE_ACCOUNT_JSON:** Firebase Console > Project settings > Service accounts > Generate new private key. Paste the whole JSON file as the value. The worker uses it (Firebase Admin SDK) to write video status, the activity log and digests, and to manage suspension and administrator claims. Keep this file private; never commit it or put it in Vercel.
+- **SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM (optional):** an SMTP account for the Monday digest email. Without them the digest is still stored and shown on the guardian dashboard.
 - **ALLOWED_ORIGINS:** Your frontend origin, for example `https://pureplay-demo.vercel.app`. Use the exact domain with `https://`, no path and no trailing slash. If Vercel is not set up yet, deploy the frontend first to obtain its URL. The first frontend deployment can show the API as unavailable until step 5 is complete.
 
 Also add your Vercel hostname (for example `pureplay-demo.vercel.app`, without `https://`) in Firebase Console > Authentication > Settings > Authorized domains.
@@ -30,15 +31,26 @@ Open the [Modal dashboard](https://modal.com/apps) in the workspace you want to 
 pureplay-config
 ```
 
-Add these three key/value entries, replacing all example values:
+Add these key/value entries, replacing all example values:
 
 ```text
 FIREBASE_PROJECT_ID = your-firebase-project-id
 ALLOWED_ORIGINS = https://your-frontend.vercel.app
-ALLOWED_USER_UIDS = your-firebase-user-uid
+FIREBASE_SERVICE_ACCOUNT_JSON = { ...the whole service-account JSON... }
 ```
 
-Save the secret in the same Modal environment you will deploy to (use the default `main` environment throughout this guide). These are settings for the backend, not Vercel. You do not need a Firebase service-account JSON file or an OpenAI API key for this setup. Tokens are verified using Google's public signing certificates and the configured Firebase project ID.
+Save the secret in the same Modal environment you will deploy to (use the default `main` environment throughout this guide). These are settings for the backend, not Vercel. No OpenAI or other paid API key is needed. Sign-in tokens are verified using Google's public signing certificates and the configured Firebase project ID.
+
+There is no upload allow-list: any signed-in account with a verified email (or Google sign-in) can upload, within per-account quotas (3 GB stored, 10 jobs a day, one job at a time). `ALLOWED_USER_UIDS` from older versions is ignored.
+
+Then deploy the Firestore rules and indexes from `frontend/`, and grant yourself the administrator role:
+
+```powershell
+cd frontend
+npx firebase-tools deploy --only firestore --project your-firebase-project-id
+cd ..
+.\.venv-modal\Scripts\python.exe scripts/set_admin.py --key path\to\service-account.json --email you@example.com
+```
 
 Before deploying, open Modal **Settings > Usage & Billing**. Check the actual credits available to your account and configure the Workspace budget to stay within that allowance. Inspect whether the dashboard's limit is before or after credits; if a separate spend-limit field is available, set it to zero for no planned overage. Monitor storage/other charges as well. The supplied worker is CPU-only and does not request a GPU.
 
@@ -132,21 +144,23 @@ Upload/commit the changed project files to the repository connected to Vercel, i
 | Symptom | Check |
 | --- | --- |
 | Secret not found during deploy | Exact name `pureplay-config`, correct workspace and `main` environment |
-| Missing configuration key | All three secret keys are spelled exactly as shown |
+| Missing configuration key | `FIREBASE_PROJECT_ID`, `ALLOWED_ORIGINS` and `FIREBASE_SERVICE_ACCOUNT_JSON` are spelled exactly as shown |
 | CORS/network error in the browser | `ALLOWED_ORIGINS` exactly matches the Vercel origin; redeploy Modal after changing the secret |
 | 401 response | Real Firebase login, matching project ID; sign out/in if needed |
-| 403 response | Signed-in user's UID appears in `ALLOWED_USER_UIDS` |
+| 403 response | Email not verified, account suspended, or (admin pages) the admin claim is missing: run `scripts/set_admin.py` and sign in again |
+| 429 response | Quota reached, or five wrong PINs (PIN entry is locked for five minutes) |
+| Permission denied in the browser console | Deploy `firestore.rules` and `firestore.indexes.json`; index builds can take a few minutes |
 | 409 response | An earlier video is still queued/processing for that user |
 | Processing failed | Open the worker logs; failures are shown as errors, never automatically approved |
 | Worker killed or time limit reached | Test a shorter/lower-resolution clip; inspect logs and measured memory before changing allocation |
 | Frontend still contacts localhost | Deploy the updated frontend with the two `VITE_AI_*` values and rebuild |
 | Storage full | Remove old completed job directories in Modal's `pureplay-media` volume |
 
-This is a deliberately small FYP deployment: uploads are limited to 100 MB, each allowed account can have one outstanding job, the worker processes one job at a time, and admission checks stop new uploads when stored demo files reach roughly 1 GiB. Rendered outputs can take the volume above that admission threshold. Keep the upload page open; automatic recovery of an interrupted browser session is not implemented.
+Limits: uploads up to 1 GB and 60 minutes, sent in resumable 8 MB parts; one active job per account; each job is split into 2-minute chunks analysed by up to 4 workers, with 30 minutes per chunk and 2 hours per job. New uploads are refused when the volume holds 20 GB, and unfinished uploads are deleted after 24 hours. You can close the upload page while a job runs; the dashboard updates when it finishes.
 
 Media URLs contain a random access token so the browser video player can load them. Anyone holding a full playback link can access that video. Do not share those links for private videos. Job-status and delete endpoints require the owning Firebase account. This verifier checks token signatures/claims but does not query Firebase's token-revocation state.
 
-Files persist until deleted. Deleting a vault record currently does not remove its Modal files. After a demo, use Modal > Volumes > `pureplay-media` > `jobs` and delete the completed job folders you no longer need. Do not delete a folder while its job is running. The API also provides authenticated `DELETE /api/jobs/{job_id}` for completed/failed jobs.
+Files persist until deleted. Deleting a video in the app (guardian or administrator) removes its Firestore record and its files on the volume (input, output, subtitles and report).
 
 To apply backend edits or changed secret values, rerun the deploy command. Do not delete the volume during redeployment if you want existing playback links to keep working.
 

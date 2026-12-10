@@ -6,6 +6,13 @@ export const emptySession = () => ({
 export const profileKey = (uid) => `pureplay_profiles:${uid}`
 export const activeKey = (uid) => `pureplay_active_profile:${uid}`
 
+// PINs are hashed on the server; violence detection is out of scope.
+export function cleanProfile(profile) {
+  const { pin: _pin, ...rest } = profile
+  const { violence: _violence, ...policy } = rest.policy || {}
+  return { ...rest, policy }
+}
+
 export function normalizeProfiles(user, stored) {
   const primaryId = `guardian_${user.uid}`
   const valid = Array.isArray(stored)
@@ -14,15 +21,14 @@ export function normalizeProfiles(user, stored) {
   // Earlier versions could save account A's entire household into account B.
   const contaminated = valid.some((p) =>
     (p.isPrimary || p.id.startsWith('guardian_')) && p.id !== primaryId)
-  const owned = contaminated ? [] : valid
+  const owned = (contaminated ? [] : valid).map(cleanProfile)
   const existing = owned.find((p) => p.id === primaryId)
   const primary = {
     ...existing,
     id: primaryId,
     name: `${user.displayName || user.email?.split('@')[0] || 'Account holder'} (Guardian)`,
     type: 'guardian',
-    pin: existing?.pin || '',
-    policy: existing?.policy || { nudity: 0.85, violence: 0.85, profanity: 0.90 },
+    policy: existing?.policy || { nudity: 0.8, profanity: 0.9, kissing: false },
     createdAt: existing?.createdAt || new Date().toISOString(),
     isPrimary: true,
   }

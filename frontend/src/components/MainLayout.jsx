@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import ProfileSwitcher from './ProfileSwitcher.jsx'
+import CompletionNotices from './CompletionNotices.jsx'
 import {
   Shield,
   Menu,
@@ -16,13 +17,13 @@ import {
   Sparkles,
   Lock,
   Cpu,
+  UserCog,
 } from 'lucide-react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion as Motion, AnimatePresence } from 'framer-motion'
 
 function MainLayout() {
-  const { role, user, logOut, activeProfile } = useAuth()
+  const { role, user, logOut } = useAuth()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const isJuniorOrChild = activeProfile?.type === 'teen' || activeProfile?.type === 'child'
 
   const navClass = ({ isActive }) =>
     `flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
@@ -88,6 +89,10 @@ function MainLayout() {
               <Film className="h-3.5 w-3.5" />
               <span>Gallery</span>
             </NavLink>
+            <NavLink className={navClass} to="/account">
+              <UserCog className="h-3.5 w-3.5" />
+              <span>Account</span>
+            </NavLink>
 
             {role === 'admin' && (
               <div className="flex items-center gap-1 ml-2 pl-2 border-l border-slate-200">
@@ -147,7 +152,7 @@ function MainLayout() {
         {/* Mobile Navigation Drawer */}
         <AnimatePresence>
           {mobileMenuOpen && (
-            <motion.div
+            <Motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
@@ -180,6 +185,10 @@ function MainLayout() {
                     <NavLink className={navClass} to="/gallery" onClick={closeMobile}>
                       <Film className="h-4 w-4" />
                       <span>Approved Gallery</span>
+                    </NavLink>
+                    <NavLink className={navClass} to="/account" onClick={closeMobile}>
+                      <UserCog className="h-4 w-4" />
+                      <span>Account Settings</span>
                     </NavLink>
                   </div>
                 </div>
@@ -218,7 +227,7 @@ function MainLayout() {
                   </button>
                 </div>
               </div>
-            </motion.div>
+            </Motion.div>
           )}
         </AnimatePresence>
       </header>
@@ -227,6 +236,7 @@ function MainLayout() {
       <main className="mx-auto max-w-7xl px-4 sm:px-6 py-8 flex-1 w-full">
         <Outlet />
       </main>
+      <CompletionNotices uid={user?.uid} />
 
       {/* FYP Evaluation Footer */}
       <footer className="border-t border-slate-200 bg-white/80 backdrop-blur-xl mt-16 text-slate-600 text-xs">

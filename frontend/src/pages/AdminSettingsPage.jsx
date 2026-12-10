@@ -1,46 +1,67 @@
 import { useEffect, useState } from 'react'
 import { getGlobalModerationSettings, saveGlobalModerationSettings } from '../lib/adminStorage.js'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Settings, SlidersHorizontal, Loader2, EyeOff, VolumeX, RotateCcw, CheckCircle2, Shield, Info, Sparkles } from 'lucide-react'
+import { DEFAULT_SETTINGS } from '../lib/adminStorage.js'
+import { motion as Motion, AnimatePresence } from 'framer-motion'
+import { Settings, SlidersHorizontal, Loader2, EyeOff, VolumeX, RotateCcw, CheckCircle2, Save } from 'lucide-react'
 
-const DEFAULT_SETTINGS = { nsfwThreshold: 0.72, profanityThreshold: 0.58 }
+// Same bounds as the API (backend/cloud_api.py SettingsBody).
+const NSFW_RANGE = [0.25, 0.9]
+const PROFANITY_RANGE = [0.3, 0.95]
 
 function AdminSettingsPage() {
-  const [settings, setSettings] = useState(DEFAULT_SETTINGS)
-  const [loading, setLoading] = useState(true)
+  const [settings, setSettings] = useState(null)
+  const [saved, setSaved] = useState(null)
   const [savedToast, setSavedToast] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const loading = settings === null
 
   useEffect(() => {
-    const fetchSettings = async () => {
-      setLoading(true)
-      const data = await getGlobalModerationSettings()
-      setSettings(data)
-      setLoading(false)
+    let active = true
+    getGlobalModerationSettings()
+      .then((data) => {
+        if (!active) return
+        setSettings(data)
+        setSaved(data)
+      })
+      .catch((err) => {
+        if (!active) return
+        setError(err.message)
+        setSettings({ ...DEFAULT_SETTINGS })
+      })
+    return () => {
+      active = false
     }
-    fetchSettings()
   }, [])
 
-  const update = async (patch, label = 'Settings updated') => {
-    const next = { ...settings, ...patch }
-    setSettings(next)
-    await saveGlobalModerationSettings(next)
-    setSavedToast(label)
-    setTimeout(() => setSavedToast(''), 3000)
+  const dirty = saved && settings &&
+    (saved.nsfwThreshold !== settings.nsfwThreshold || saved.profanityThreshold !== settings.profanityThreshold)
+
+  const edit = (patch) => setSettings((current) => ({ ...current, ...patch }))
+
+  const save = async (next = settings, label = 'Platform thresholds saved. They apply from the next upload.') => {
+    try {
+      setSaving(true)
+      setError('')
+      await saveGlobalModerationSettings(next)
+      setSettings(next)
+      setSaved(next)
+      setSavedToast(label)
+      setTimeout(() => setSavedToast(''), 3000)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
   }
 
   const applyPreset = (preset) => {
-    if (preset === 'strict') {
-      update({ nsfwThreshold: 0.35, profanityThreshold: 0.35 }, 'Applied Strict Defense Policy (35% threshold)')
-    } else if (preset === 'balanced') {
-      update({ nsfwThreshold: 0.72, profanityThreshold: 0.58 }, 'Applied Balanced Standard Policy')
-    } else if (preset === 'permissive') {
-      update({ nsfwThreshold: 0.9, profanityThreshold: 0.85 }, 'Applied Permissive Review Policy (90% threshold)')
-    }
+    if (preset === 'strict') edit({ nsfwThreshold: 0.35, profanityThreshold: 0.4 })
+    else if (preset === 'balanced') edit({ ...DEFAULT_SETTINGS })
+    else if (preset === 'permissive') edit({ nsfwThreshold: 0.9, profanityThreshold: 0.95 })
   }
 
-  const handleReset = () => {
-    update(DEFAULT_SETTINGS, 'Reset to baseline defaults')
-  }
+  const handleReset = () => save({ ...DEFAULT_SETTINGS }, 'Reset to baseline defaults')
 
   if (loading) {
     return (
@@ -54,7 +75,7 @@ function AdminSettingsPage() {
   }
 
   return (
-    <motion.div 
+    <Motion.div
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
       className="space-y-8 max-w-4xl"
@@ -69,23 +90,26 @@ function AdminSettingsPage() {
             <span className="badge-slate font-mono text-[10px]">Baseline Tuning</span>
           </div>
           <p className="mt-1 text-slate-600 text-xs sm:text-sm">
-            Calibrate baseline AI confidence thresholds. These parameters govern automated visual blurring and audio suppression across all accounts.
+            Platform ceilings for every account. A job uses the stricter of the profile’s threshold and this one, so
+            guardians can be stricter than the platform but never more permissive.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleReset}
-          className="self-start btn-secondary text-xs"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Reset Defaults</span>
-        </button>
+        <div className="flex gap-2 self-start">
+          <button type="button" onClick={handleReset} disabled={saving} className="btn-secondary text-xs">
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reset Defaults</span>
+          </button>
+          <button type="button" onClick={() => save()} disabled={!dirty || saving} className="btn-primary text-xs disabled:opacity-50">
+            <Save className="h-3.5 w-3.5" />
+            <span>{saving ? 'Saving…' : 'Save changes'}</span>
+          </button>
+        </div>
       </section>
 
       <AnimatePresence>
         {savedToast && (
-          <motion.div
+          <Motion.div
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
@@ -93,9 +117,10 @@ function AdminSettingsPage() {
           >
             <CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" />
             <span>{savedToast}</span>
-          </motion.div>
+          </Motion.div>
         )}
       </AnimatePresence>
+      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
 
       {/* Preset Buttons */}
       <section className="glass-card rounded-2xl p-5">
@@ -117,7 +142,7 @@ function AdminSettingsPage() {
             className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-left transition shadow-2xs"
           >
             <p className="text-xs font-bold text-indigo-800">Balanced Standard</p>
-            <p className="text-[11px] text-slate-500 mt-1">Recommended: 72% visual threshold, 58% profanity</p>
+            <p className="text-[11px] text-slate-500 mt-1">Default: 72% nudity, 58% toxic speech</p>
           </button>
           <button
             type="button"
@@ -136,7 +161,7 @@ function AdminSettingsPage() {
             <SlidersHorizontal className="h-5 w-5 text-indigo-600" />
             <div>
               <h2 className="text-base font-bold text-slate-900">Threshold Calibration</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Higher values require stronger model confidence to trigger censorship.</p>
+              <p className="text-xs text-slate-500 mt-0.5">A moment is filtered when the model score reaches the threshold. Lower is stricter.</p>
             </div>
           </div>
 
@@ -150,7 +175,7 @@ function AdminSettingsPage() {
                     </div>
                     <div>
                       <span className="text-xs font-semibold text-slate-900 block">NSFW (Visual Content)</span>
-                      <span className="text-[11px] text-slate-500">NudeNet 18-class boundary box and classification threshold</span>
+                      <span className="text-[11px] text-slate-500">NudeNet exposed-region detector score</span>
                     </div>
                   </div>
                   <span className="text-sm font-bold tabular-nums text-indigo-700 bg-white px-3 py-1 rounded-lg border border-slate-200 font-mono shadow-2xs">
@@ -160,16 +185,16 @@ function AdminSettingsPage() {
                 
                 <input
                   type="range"
-                  min="0.1"
-                  max="0.99"
+                  min={NSFW_RANGE[0]}
+                  max={NSFW_RANGE[1]}
                   step="0.01"
                   value={settings.nsfwThreshold}
-                  onChange={(e) => update({ nsfwThreshold: Number(e.target.value) })}
+                  onChange={(e) => edit({ nsfwThreshold: Number(e.target.value) })}
                   className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
                 />
                 <div className="flex justify-between text-[10px] text-slate-400 font-mono mt-2">
-                  <span>Strict Censor (10%)</span>
-                  <span>Permissive (99%)</span>
+                  <span>Strict ({Math.round(NSFW_RANGE[0] * 100)}%)</span>
+                  <span>Permissive ({Math.round(NSFW_RANGE[1] * 100)}%)</span>
                 </div>
               </label>
             </div>
@@ -182,8 +207,8 @@ function AdminSettingsPage() {
                       <VolumeX className="h-4 w-4" />
                     </div>
                     <div>
-                      <span className="text-xs font-semibold text-slate-900 block">Profanity (Audio Stream)</span>
-                      <span className="text-[11px] text-slate-500">Audio stream bleeping and suppression sensitivity</span>
+                      <span className="text-xs font-semibold text-slate-900 block">Toxic speech (audio and subtitles)</span>
+                      <span className="text-[11px] text-slate-500">Detoxify score on Whisper transcript segments</span>
                     </div>
                   </div>
                   <span className="text-sm font-bold tabular-nums text-indigo-700 bg-white px-3 py-1 rounded-lg border border-slate-200 font-mono shadow-2xs">
@@ -193,23 +218,23 @@ function AdminSettingsPage() {
                 
                 <input
                   type="range"
-                  min="0.1"
-                  max="0.99"
+                  min={PROFANITY_RANGE[0]}
+                  max={PROFANITY_RANGE[1]}
                   step="0.01"
                   value={settings.profanityThreshold}
-                  onChange={(e) => update({ profanityThreshold: Number(e.target.value) })}
+                  onChange={(e) => edit({ profanityThreshold: Number(e.target.value) })}
                   className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
                 />
                 <div className="flex justify-between text-[10px] text-slate-400 font-mono mt-2">
-                  <span>Strict Mute (10%)</span>
-                  <span>Permissive (99%)</span>
+                  <span>Strict ({Math.round(PROFANITY_RANGE[0] * 100)}%)</span>
+                  <span>Permissive ({Math.round(PROFANITY_RANGE[1] * 100)}%)</span>
                 </div>
               </label>
             </div>
           </div>
         </div>
       </section>
-    </motion.div>
+    </Motion.div>
   )
 }
 

@@ -16,6 +16,7 @@ import AdminDashboardPage from './pages/AdminDashboardPage.jsx'
 import NotAuthorizedPage from './pages/NotAuthorizedPage.jsx'
 import ProfileManagementPage from './pages/ProfileManagementPage.jsx'
 import GalleryPage from './pages/GalleryPage.jsx'
+import AccountPage from './pages/AccountPage.jsx'
 
 function App() {
   const { user } = useAuth()
@@ -47,6 +48,7 @@ function App() {
         />
         <Route path="/processed-videos" element={<ProcessedVideosPage />} />
         <Route path="/gallery" element={<GalleryPage />} />
+        <Route path="/account" element={<AccountPage />} />
       </Route>
 
       <Route
