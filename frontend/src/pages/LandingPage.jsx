@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { motion as Motion } from 'framer-motion'
 import {
   ShieldCheck,
   Play,
@@ -112,7 +112,7 @@ function LandingPage() {
       {/* Hero Section */}
       <section className="mx-auto max-w-7xl px-6 pt-16 pb-20 relative z-10">
         <div className="grid lg:grid-cols-2 gap-12 items-center">
-          <motion.div
+          <Motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
@@ -144,10 +144,10 @@ function LandingPage() {
                 <span>Browse Approved Gallery</span>
               </Link>
             </div>
-          </motion.div>
+          </Motion.div>
 
           {/* Hero Interactive Visualization Card */}
-          <motion.div
+          <Motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.6, delay: 0.2 }}
@@ -240,7 +240,7 @@ function LandingPage() {
                 </div>
               </div>
             </div>
-          </motion.div>
+          </Motion.div>
         </div>
       </section>
 

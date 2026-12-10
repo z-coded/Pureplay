@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   onVideosSnapshot,
-  approveVideo,
-  deleteVideo,
+  adminApproveVideo,
+  adminDeleteVideo,
+  flagVideo,
+  unflagVideo,
   aggregateViolationsByUser,
+  askReason,
 } from '../lib/adminStorage.js'
-import { Play, Download, Trash2, Check, Video, Search, Filter } from 'lucide-react'
+import { apiUrl } from '../lib/aiClient.js'
+import { findingSummary } from '../lib/moderationVerdict.js'
+import { Play, FileText, Trash2, Check, Video, Search, Ban, Undo2 } from 'lucide-react'
 import VideoModal from '../components/VideoModal.jsx'
 
 function formatBytes(bytes) {
@@ -55,28 +60,14 @@ function AdminVideosPage() {
     })
   }, [videos, query, statusFilter])
 
-  const handleApprove = async (videoId) => {
+  const act = async (videoId, action, question, required = false) => {
+    const reason = askReason(question, required)
+    if (reason === null) return
     try {
       setActionLoading(videoId)
-      await approveVideo(videoId)
+      await action(videoId, reason)
     } catch (err) {
-      console.error('Failed to approve video:', err)
-      alert('Failed to approve video: ' + err.message)
-    } finally {
-      setActionLoading(null)
-    }
-  }
-
-  const handleDelete = async (videoId) => {
-    if (!window.confirm('Are you sure you want to delete this video? This removes both the Firestore document and the Storage asset.')) {
-      return
-    }
-    try {
-      setActionLoading(videoId)
-      await deleteVideo(videoId)
-    } catch (err) {
-      console.error('Failed to delete video:', err)
-      alert('Failed to delete video: ' + err.message)
+      alert('Action failed: ' + err.message)
     } finally {
       setActionLoading(null)
     }
@@ -113,7 +104,7 @@ function AdminVideosPage() {
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-6">
           {/* Status Filter Buttons */}
           <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 p-1 rounded-xl self-start">
-            {['all', 'Flagged', 'Approved', 'Pending'].map((st) => (
+            {['all', 'Pending', 'Approved', 'Flagged', 'Processing', 'Failed'].map((st) => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
@@ -154,9 +145,10 @@ function AdminVideosPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {filteredVideos.map((row) => {
-                const title = row.title || row.fileName || row.file_name
-                const fileUrl = row.download_url || row.fileUrl
+                const title = row.title || row.file_name
                 const currentStatus = row.status || 'Pending'
+                const analysis = row.ai_analysis
+                const findings = Object.entries(findingSummary(analysis))
 
                 return (
                   <tr key={row.id} className="text-slate-700 hover:bg-slate-50 transition-colors">
@@ -164,9 +156,6 @@ function AdminVideosPage() {
                       <div className="font-semibold text-slate-900 truncate" title={title}>
                         {title}
                       </div>
-                      {row.description && (
-                        <p className="text-xs text-slate-500 truncate line-clamp-1 mt-0.5">{row.description}</p>
-                      )}
                       <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400 mt-1">
                         <span>{formatBytes(row.file_size)}</span>
                         <span>•</span>
@@ -175,35 +164,25 @@ function AdminVideosPage() {
                     </td>
 
                     <td className="py-3.5 px-4 text-xs">
-                      <div className="text-slate-900 font-medium">{row.user_email || row.userEmail || 'Guardian'}</div>
+                      <div className="text-slate-900 font-medium">{row.user_email || row.user_id}</div>
                       <div className="text-slate-400 font-mono text-[10px] mt-0.5">
-                        {row.uploaded_at || row.processedAt
-                          ? new Date(row.uploaded_at || row.processedAt).toLocaleDateString()
-                          : '—'}
+                        {row.uploaded_at ? new Date(row.uploaded_at).toLocaleDateString() : '—'}
                       </div>
                     </td>
 
                     <td className="py-3.5 px-4">
-                      {row.ai_scores ? (
-                        <div className="flex flex-col gap-1 text-xs">
-                          <span
-                            className={`font-semibold font-mono text-[11px] ${
-                              row.ai_scores.nsfw > 0.7 ? 'text-rose-600' : 'text-slate-600'
-                            }`}
-                          >
-                            NSFW: {(row.ai_scores.nsfw * 100).toFixed(0)}%
+                      {analysis ? (
+                        <div className="flex flex-col gap-1 text-[11px] font-mono text-slate-600">
+                          <span>
+                            {findings.length ? findings.map(([reason, n]) => `${reason} ${n}`).join(' · ') : 'no findings'}
                           </span>
-                          <span
-                            className={`font-semibold font-mono text-[11px] ${
-                              row.ai_scores.profanity > 0.7 ? 'text-amber-600' : 'text-slate-600'
-                            }`}
-                          >
-                            Profanity: {(row.ai_scores.profanity * 100).toFixed(0)}%
+                          <span className="text-slate-400">
+                            {analysis.mode === 'cut' ? 'skip scenes' : 'blur + bleep'} · verified {analysis.verification_passed ? 'yes' : 'no'}
                           </span>
                         </div>
                       ) : (
                         <div className="text-[11px] text-slate-500 font-mono">
-                          NSFW: {row.nsfwHits ?? 0} | Prof: {row.profanityHits ?? 0}
+                          {currentStatus === 'Failed' ? row.error || 'failed' : 'not analysed yet'}
                         </div>
                       )}
                     </td>
@@ -212,7 +191,11 @@ function AdminVideosPage() {
                       {currentStatus === 'Approved' ? (
                         <span className="badge-emerald">● Approved</span>
                       ) : currentStatus === 'Flagged' ? (
-                        <span className="badge-rose">● Flagged</span>
+                        <span className="badge-rose">● Withheld</span>
+                      ) : currentStatus === 'Failed' ? (
+                        <span className="badge-rose">● Failed</span>
+                      ) : currentStatus === 'Processing' ? (
+                        <span className="badge-indigo">● Processing</span>
                       ) : (
                         <span className="badge-amber">● Pending</span>
                       )}
@@ -220,47 +203,68 @@ function AdminVideosPage() {
 
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
-                        {fileUrl && (
+                        {analysis && row.media_path && (
                           <>
                             <button
                               onClick={() => setActiveVideo(row)}
                               className="btn-secondary p-1.5 text-indigo-600"
-                              title="Play Video"
+                              title="Play filtered video"
                             >
                               <Play className="h-3.5 w-3.5" />
                             </button>
-                            <a
-                              href={fileUrl}
-                              download
-                              target="_blank"
-                              rel="noreferrer"
-                              className="btn-secondary p-1.5 text-slate-700"
-                              title="Download Asset"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                            </a>
+                            {row.report_path && (
+                              <a
+                                href={apiUrl(row.report_path)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="btn-secondary p-1.5 text-slate-700"
+                                title="Download PDF report"
+                              >
+                                <FileText className="h-3.5 w-3.5" />
+                              </a>
+                            )}
                           </>
                         )}
 
-                        {/* Admin Override: Approve */}
-                        {currentStatus !== 'Approved' && (
+                        {currentStatus === 'Pending' && analysis?.verification_passed && (
                           <button
                             disabled={actionLoading === row.id}
-                            onClick={() => handleApprove(row.id)}
+                            onClick={() => act(row.id, adminApproveVideo, 'Approve this video for the uploader\'s child gallery?')}
                             className="flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition disabled:opacity-50"
-                            title="Approve Video (Admin Override)"
+                            title="Approve (administrator override)"
                           >
                             <Check className="h-3 w-3" />
                             <span>Approve</span>
                           </button>
                         )}
+                        {(currentStatus === 'Pending' || currentStatus === 'Approved') && (
+                          <button
+                            disabled={actionLoading === row.id}
+                            onClick={() => act(row.id, flagVideo, 'Withhold this video? It will leave the child gallery until released.', true)}
+                            className="flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-100 transition disabled:opacity-50"
+                            title="Withhold from playback"
+                          >
+                            <Ban className="h-3 w-3" />
+                            <span>Withhold</span>
+                          </button>
+                        )}
+                        {currentStatus === 'Flagged' && (
+                          <button
+                            disabled={actionLoading === row.id}
+                            onClick={() => act(row.id, unflagVideo, 'Release this video back to guardian review?')}
+                            className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition disabled:opacity-50"
+                            title="Release back to guardian review"
+                          >
+                            <Undo2 className="h-3 w-3" />
+                            <span>Release</span>
+                          </button>
+                        )}
 
-                        {/* Admin Delete */}
                         <button
                           disabled={actionLoading === row.id}
-                          onClick={() => handleDelete(row.id)}
+                          onClick={() => act(row.id, adminDeleteVideo, 'Permanently delete this video, its subtitles and report?')}
                           className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100 transition disabled:opacity-50"
-                          title="Delete from Firestore & Storage"
+                          title="Delete video and files"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -314,8 +318,7 @@ function AdminVideosPage() {
       <VideoModal
         isOpen={!!activeVideo}
         onClose={() => setActiveVideo(null)}
-        videoUrl={activeVideo?.download_url || activeVideo?.fileUrl}
-        title={activeVideo?.title || activeVideo?.fileName || activeVideo?.file_name}
+        video={activeVideo}
       />
     </div>
   )

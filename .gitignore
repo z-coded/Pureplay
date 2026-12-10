@@ -53,3 +53,6 @@ Thumbs.db
 *.njsproj
 *.sln
 *.sw?
+
+# Production packages built by scripts/package_release.py
+release/

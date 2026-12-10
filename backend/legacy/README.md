@@ -1,3 +1,12 @@
+> **DISCARDED EXPERIMENTS — NOT PART OF PUREPLAY.**
+> Nothing in this folder is imported, deployed or used by the PurePlay service
+> (`backend/cloud_api.py`, `modal_app.py`, `filtered_pipeline.py`). The "trained"
+> models here were fitted to small synthetic data and their metrics are not real
+> accuracy (for example "NudeNet 5%" and "OpenNSFW2 100%" on generated shapes);
+> see `docs/design/MODEL_AUDIT.md`. PurePlay uses the pretrained NudeNet,
+> VideoMAE, Whisper and Detoxify models with no training. This folder is kept
+> only as a record of early work and can be deleted.
+
 # PurePlay AI — Multi-Modal Child-Safe Media Moderation Engine
 
 This directory contains the AI processing backend for **PurePlay: An AI-Powered Video Filtering System for Child-Safe Media Consumption** (COMSATS University Islamabad).

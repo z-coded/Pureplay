@@ -14,14 +14,15 @@ function formatBytes(bytes) {
 }
 
 function GalleryPage() {
-  const { role, activeProfile, user } = useAuth()
+  const { activeProfile, user } = useAuth()
   const [videos, setVideos] = useState([])
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
   const [activeVideo, setActiveVideo] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
 
-  const isGuardianOrAdmin = role === 'admin' || role === 'guardian' || activeProfile?.type !== 'child'
+  // Only the guardian profile may delete; child and teen profiles just watch.
+  const isGuardianOrAdmin = activeProfile?.type === 'guardian'
 
   const handleDeleteVideo = async (e, video) => {
     if (e) e.stopPropagation()
@@ -66,9 +67,7 @@ function GalleryPage() {
 
   // Only videos with status === "Approved" are displayed
   const approvedVideos = useMemo(() => {
-    return videos.filter((video) => video.status === 'Approved' && (
-      video.ai_analysis?.verification_passed === true || video.guardian_override_unverified === true
-    ))
+    return videos.filter((video) => video.status === 'Approved' && video.ai_analysis?.verification_passed === true)
   }, [videos])
 
   const filtered = useMemo(() => {
@@ -160,7 +159,7 @@ function GalleryPage() {
                 <div className="absolute top-3 left-3 z-20">
                   <span className="badge-emerald text-[11px] shadow-xs">
                     <CheckCircle className="h-3 w-3" />
-                    <span>{video.guardian_override_unverified ? 'Guardian reviewed' : 'Verified + approved'}</span>
+                    <span>Verified + approved</span>
                   </span>
                 </div>
 
@@ -194,16 +193,14 @@ function GalleryPage() {
                     {video.title || video.file_name}
                   </h3>
                   <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                    {video.guardian_override_unverified
-                      ? 'Guardian manually approved this demo preview after reviewing the final video.'
-                      : video.description || 'Filtered output reviewed by a guardian.'}
+                    {`${Number(video.ai_analysis?.flag_count ?? video.ai_analysis?.timeline?.length ?? 0)} moments filtered · reviewed by a guardian`}
                   </p>
                 </div>
 
                 <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                   <span className="flex items-center gap-1.5 text-slate-600 font-medium">
                     <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
-                    <span>NudeNet Checked</span>
+                    <span>{video.ai_analysis?.mode === 'cut' ? 'Scenes skipped' : 'Blurred + bleeped'}</span>
                   </span>
                   <div className="flex items-center gap-3">
                     <span className="font-mono text-slate-500">
@@ -233,10 +230,7 @@ function GalleryPage() {
       <VideoModal
         isOpen={!!activeVideo}
         onClose={() => setActiveVideo(null)}
-        videoUrl={activeVideo?.download_url || activeVideo?.fileUrl}
-        title={activeVideo?.title || activeVideo?.file_name}
-        videoData={activeVideo}
-        aiAnalysis={activeVideo?.ai_analysis}
+        video={activeVideo}
         onDelete={isGuardianOrAdmin ? () => handleDeleteVideo(null, activeVideo) : undefined}
       />
     </div>

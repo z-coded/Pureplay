@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion'
+import { motion as Motion } from 'framer-motion'
 
 function StatCard({ label, value, tone = 'cyan', icon: Icon, subtitle, trend }) {
   const toneMap = {
@@ -37,7 +37,7 @@ function StatCard({ label, value, tone = 'cyan', icon: Icon, subtitle, trend }) 
   const selected = toneMap[tone] || toneMap.cyan
 
   return (
-    <motion.article 
+    <Motion.article 
       whileHover={{ y: -2 }}
       transition={{ duration: 0.15 }}
       className={`relative overflow-hidden rounded-2xl border bg-white p-5 shadow-xs transition-all duration-300 ${selected.border} ${selected.glow}`}
@@ -61,7 +61,7 @@ function StatCard({ label, value, tone = 'cyan', icon: Icon, subtitle, trend }) 
           </div>
         )}
       </div>
-    </motion.article>
+    </Motion.article>
   )
 }
 

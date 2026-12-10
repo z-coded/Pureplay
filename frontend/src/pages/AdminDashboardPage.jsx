@@ -1,93 +1,53 @@
 import { useEffect, useState, useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import {
-  ShieldAlert,
-  Users,
-  Video,
-  AlertTriangle,
-  CheckCircle,
-  Clock,
-  ArrowRight,
-  Trash2,
-  Check,
-  Play,
-  Eye,
-  RefreshCw,
-} from 'lucide-react'
+import { motion as Motion } from 'framer-motion'
+import { ShieldAlert, Users, Video, AlertTriangle, CheckCircle, ArrowRight, Trash2, Undo2, Play, Clock } from 'lucide-react'
 import {
   onVideosSnapshot,
   onUsersSnapshot,
   computeMetrics,
   aggregateViolationsByUser,
-  approveVideo,
-  deleteVideo,
+  unflagVideo,
+  adminDeleteVideo,
+  askReason,
 } from '../lib/adminStorage.js'
+import { detectionTotals, findingSummary } from '../lib/moderationVerdict.js'
 import VideoModal from '../components/VideoModal.jsx'
+import { ActivityFeed } from '../components/ActivityFeed.jsx'
 
 function AdminDashboardPage() {
-  const [videos, setVideos] = useState([])
+  const [videos, setVideos] = useState(null)
   const [users, setUsers] = useState([])
-  const [loading, setLoading] = useState(true)
   const [activeVideo, setActiveVideo] = useState(null)
   const [actionLoading, setActionLoading] = useState(null)
+  const loading = videos === null
 
   useEffect(() => {
-    let videosUnsub = () => {}
-    let usersUnsub = () => {}
-
-    try {
-      videosUnsub = onVideosSnapshot((items) => {
-        setVideos(items)
-        setLoading(false)
-      })
-
-      usersUnsub = onUsersSnapshot((items) => {
-        setUsers(items)
-      })
-    } catch (err) {
-      console.error('Error attaching listeners:', err)
-      setLoading(false)
-    }
-
-    const timer = setTimeout(() => setLoading(false), 1200)
-
+    const videosUnsub = onVideosSnapshot(setVideos)
+    const usersUnsub = onUsersSnapshot(setUsers)
     return () => {
       videosUnsub()
       usersUnsub()
-      clearTimeout(timer)
     }
   }, [])
 
-  const metrics = useMemo(() => computeMetrics(videos), [videos])
-  const topViolators = useMemo(() => aggregateViolationsByUser(videos).slice(0, 5), [videos])
-  const flaggedQueue = useMemo(
-    () => videos.filter((v) => v.status === 'Flagged'),
-    [videos],
+  const allVideos = useMemo(() => videos || [], [videos])
+  const metrics = useMemo(() => computeMetrics(allVideos), [allVideos])
+  const topViolators = useMemo(() => aggregateViolationsByUser(allVideos).slice(0, 5), [allVideos])
+  const detections = useMemo(() => detectionTotals(allVideos), [allVideos])
+  const attentionQueue = useMemo(
+    () => allVideos.filter((v) => v.status === 'Flagged' || v.status === 'Failed'),
+    [allVideos],
   )
 
-  const handleApprove = async (videoId) => {
+  const act = async (videoId, action, question, required = false) => {
+    const reason = askReason(question, required)
+    if (reason === null) return
     try {
       setActionLoading(videoId)
-      await approveVideo(videoId)
+      await action(videoId, reason)
     } catch (err) {
-      console.error('Failed to approve video:', err)
-      alert('Failed to approve video: ' + err.message)
-    } finally {
-      setActionLoading(null)
-    }
-  }
-
-  const handleDelete = async (videoId) => {
-    if (!window.confirm('Are you sure you want to permanently delete this video? This removes it from Firestore and Storage.')) {
-      return
-    }
-    try {
-      setActionLoading(videoId)
-      await deleteVideo(videoId)
-    } catch (err) {
-      console.error('Failed to delete video:', err)
-      alert('Failed to delete video: ' + err.message)
+      alert('Action failed: ' + err.message)
     } finally {
       setActionLoading(null)
     }
@@ -105,7 +65,7 @@ function AdminDashboardPage() {
   }
 
   return (
-    <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="space-y-8">
+    <Motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="space-y-8">
       {/* Header */}
       <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
@@ -137,19 +97,21 @@ function AdminDashboardPage() {
             </div>
           </div>
           <p className="mt-3 text-3xl font-black text-slate-900 font-mono">{metrics.total}</p>
-          <p className="mt-1 text-xs text-slate-500">All registered media assets</p>
+          <p className="mt-1 text-xs text-slate-500">
+            <Clock className="inline h-3 w-3" /> {metrics.processing} processing · {metrics.pending} awaiting guardians
+          </p>
         </div>
 
         {/* Flagged Content */}
         <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-5 shadow-xs group">
           <div className="flex items-center justify-between text-rose-700">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-800">Flagged Queue</span>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-800">Needs attention</span>
             <div className="h-8 w-8 rounded-xl bg-rose-100 border border-rose-200 flex items-center justify-center text-rose-700">
               <AlertTriangle className="h-4 w-4" />
             </div>
           </div>
-          <p className="mt-3 text-3xl font-black text-rose-700 font-mono">{metrics.flagged}</p>
-          <p className="mt-1 text-xs text-rose-600">Awaiting moderator decision</p>
+          <p className="mt-3 text-3xl font-black text-rose-700 font-mono">{metrics.flagged + metrics.failed}</p>
+          <p className="mt-1 text-xs text-rose-600">{metrics.flagged} withheld · {metrics.failed} failed</p>
         </div>
 
         {/* Approved Content */}
@@ -161,7 +123,7 @@ function AdminDashboardPage() {
             </div>
           </div>
           <p className="mt-3 text-3xl font-black text-emerald-700 font-mono">{metrics.approved}</p>
-          <p className="mt-1 text-xs text-emerald-600">Public in child gallery</p>
+          <p className="mt-1 text-xs text-emerald-600">Approved for a child gallery</p>
         </div>
 
         {/* Total Users */}
@@ -183,10 +145,10 @@ function AdminDashboardPage() {
           <div>
             <h2 className="text-base sm:lg font-bold text-slate-900 flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-rose-600" />
-              Flagged Content Moderation Queue
+              Withheld and failed videos
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Items flagged by PurePlay AI vision and profanity models requiring manual approval or purge.
+              Videos an administrator withheld, and jobs that failed. Release them to guardian review or delete them.
             </p>
           </div>
           <Link
@@ -197,12 +159,12 @@ function AdminDashboardPage() {
           </Link>
         </div>
 
-        {flaggedQueue.length === 0 ? (
+        {attentionQueue.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 rounded-xl border border-dashed border-slate-200 bg-slate-50 text-center">
             <CheckCircle className="h-10 w-10 text-emerald-600 mb-2.5" />
             <p className="text-sm font-semibold text-slate-900">Queue is clear!</p>
             <p className="text-xs text-slate-500 max-w-sm mt-0.5">
-              There are currently no flagged videos requiring administrative intervention.
+              No withheld or failed videos.
             </p>
           </div>
         ) : (
@@ -212,13 +174,13 @@ function AdminDashboardPage() {
                 <tr>
                   <th className="px-4 py-3">Video Title</th>
                   <th className="px-4 py-3">Uploader</th>
-                  <th className="px-4 py-3">AI Flags & Scores</th>
+                  <th className="px-4 py-3">Findings</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Moderation Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {flaggedQueue.slice(0, 5).map((vid) => (
+                {attentionQueue.slice(0, 8).map((vid) => (
                   <tr key={vid.id} className="hover:bg-slate-50 transition-colors">
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-900 truncate max-w-xs">{vid.title || vid.file_name}</div>
@@ -232,28 +194,25 @@ function AdminDashboardPage() {
                     </td>
                     <td className="px-4 py-3.5">
                       <div className="flex flex-wrap gap-1.5">
-                        {vid.ai_scores ? (
-                          <>
-                            <span className="badge-rose text-[10px] font-mono">
-                              NSFW: {(vid.ai_scores.nsfw * 100).toFixed(0)}%
+                        {vid.status === 'Failed' ? (
+                          <span className="text-[11px] text-rose-700 truncate max-w-xs">{vid.error || 'Processing failed'}</span>
+                        ) : Object.entries(findingSummary(vid.ai_analysis)).length ? (
+                          Object.entries(findingSummary(vid.ai_analysis)).map(([reason, n]) => (
+                            <span key={reason} className="badge-rose text-[10px] font-mono">
+                              {reason}: {n}
                             </span>
-                            <span className="badge-amber text-[10px] font-mono">
-                              Profanity: {(vid.ai_scores.profanity * 100).toFixed(0)}%
-                            </span>
-                          </>
+                          ))
                         ) : (
-                          <span className="badge-rose text-[10px]">AI Flagged</span>
+                          <span className="badge-slate text-[10px]">no findings</span>
                         )}
                       </div>
                     </td>
                     <td className="px-4 py-3.5">
-                      <span className="badge-rose">
-                        ● Flagged
-                      </span>
+                      <span className="badge-rose">● {vid.status === 'Failed' ? 'Failed' : 'Withheld'}</span>
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="flex items-center justify-end gap-1.5">
-                        {vid.download_url && (
+                        {vid.media_path && vid.ai_analysis && (
                           <button
                             onClick={() => setActiveVideo(vid)}
                             className="btn-secondary p-1.5 text-indigo-600"
@@ -262,18 +221,20 @@ function AdminDashboardPage() {
                             <Play className="h-3.5 w-3.5" />
                           </button>
                         )}
+                        {vid.status === 'Flagged' && (
+                          <button
+                            disabled={actionLoading === vid.id}
+                            onClick={() => act(vid.id, unflagVideo, 'Release this video back to guardian review?')}
+                            className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition disabled:opacity-50"
+                            title="Release to guardian review"
+                          >
+                            <Undo2 className="h-3 w-3" />
+                            <span>Release</span>
+                          </button>
+                        )}
                         <button
                           disabled={actionLoading === vid.id}
-                          onClick={() => handleApprove(vid.id)}
-                          className="flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition disabled:opacity-50"
-                          title="Approve (Admin Override)"
-                        >
-                          <Check className="h-3 w-3" />
-                          <span>Approve</span>
-                        </button>
-                        <button
-                          disabled={actionLoading === vid.id}
-                          onClick={() => handleDelete(vid.id)}
+                          onClick={() => act(vid.id, adminDeleteVideo, 'Permanently delete this video and its files?')}
                           className="flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition disabled:opacity-50"
                           title="Delete Permanently"
                         >
@@ -319,10 +280,10 @@ function AdminDashboardPage() {
                   </div>
                   <div className="flex gap-1.5 shrink-0">
                     <span className="badge-rose text-[10px]">
-                      {u.flaggedCount} Flagged
+                      {u.flaggedCount} Withheld
                     </span>
                     <span className="badge-emerald text-[10px]">
-                      {u.approvedCount} Safe
+                      {u.approvedCount} Approved
                     </span>
                   </div>
                 </div>
@@ -340,7 +301,7 @@ function AdminDashboardPage() {
             </div>
             <h2 className="text-lg font-bold text-slate-900 mb-1.5">Global AI Moderation Policies</h2>
             <p className="text-slate-600 mb-6 text-xs leading-relaxed">
-              Calibrate baseline AI thresholds for visual nudity (NudeNet) and audio profanity (Whisper + Detoxify). Updates take effect immediately across all guardian profiles.
+              Set the platform ceilings for nudity (NudeNet) and toxic speech (Whisper + Detoxify). Each job uses the stricter of the profile value and this ceiling, starting with the next upload.
             </p>
           </div>
           <Link to="/admin/settings" className="btn-primary w-full text-xs flex items-center justify-center gap-2">
@@ -349,14 +310,42 @@ function AdminDashboardPage() {
         </section>
       </div>
 
-      {/* Video Modal Player with proper props */}
-      <VideoModal
-        isOpen={!!activeVideo}
-        onClose={() => setActiveVideo(null)}
-        videoUrl={activeVideo?.download_url || activeVideo?.fileUrl}
-        title={activeVideo?.title || activeVideo?.file_name || activeVideo?.fileName}
-      />
-    </motion.div>
+      <section className="glass-card rounded-2xl p-6">
+        <h2 className="text-base font-bold text-slate-900 mb-1">Detections across the platform</h2>
+        <p className="text-xs text-slate-500 mb-4">{detections.processed} processed videos, counted from their stored results.</p>
+        <div className="grid gap-6 sm:grid-cols-2">
+          <table className="text-sm">
+            <caption className="text-left text-[11px] font-bold uppercase tracking-wider text-slate-500 pb-2">By category</caption>
+            <tbody className="divide-y divide-slate-100">
+              {Object.keys(detections.byReason).length === 0 && (
+                <tr><td className="py-1.5 text-slate-500">No detections yet</td></tr>
+              )}
+              {Object.entries(detections.byReason).sort((a, b) => b[1] - a[1]).map(([reason, n]) => (
+                <tr key={reason}>
+                  <td className="py-1.5 capitalize text-slate-700">{reason.replace('_', ' ')}</td>
+                  <td className="py-1.5 text-right font-mono font-semibold text-slate-900">{n}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <table className="text-sm">
+            <caption className="text-left text-[11px] font-bold uppercase tracking-wider text-slate-500 pb-2">By severity</caption>
+            <tbody className="divide-y divide-slate-100">
+              {Object.entries(detections.bySeverity).map(([severity, n]) => (
+                <tr key={severity}>
+                  <td className="py-1.5 capitalize text-slate-700">{severity}</td>
+                  <td className="py-1.5 text-right font-mono font-semibold text-slate-900">{n}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <ActivityFeed title="Platform activity log" count={25} showUser />
+
+      <VideoModal isOpen={!!activeVideo} onClose={() => setActiveVideo(null)} video={activeVideo} />
+    </Motion.div>
   )
 }
 

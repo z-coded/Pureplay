@@ -1,6 +1,6 @@
 # PurePlay — AI Video Filtering for Child-Safe Media
 
-PurePlay lets a guardian upload a video and get back a filtered copy. Detected nudity, kissing and English profanity are cut out of both the picture and the sound. The guardian then reviews the result and approves it for a child profile's gallery.
+PurePlay lets a guardian upload a video (MP4, WebM, AVI or MKV; up to 1 GB and 60 minutes) and get back a filtered copy. Nudity and kissing are blurred and toxic English speech is bleeped by default; a "skip scenes" mode cuts those moments out instead. Subtitles are censored to match, and every job produces a PDF report. The guardian reviews the result, jumping between flagged moments on a timeline, and approves it for a child profile's gallery.
 
 ## Repository layout
 
@@ -77,8 +77,15 @@ You need Firebase values in `frontend/.env` to log in (section 3). You also need
 2. Go to **Project settings → General → Your apps → Web app** and copy the config values.
 3. Go to **Authentication → Sign-in method** and enable **Email/Password** (and **Google** if you want it).
 4. Go to **Authentication → Settings → Authorized domains** and make sure `localhost` is in the list.
-5. Create a **Firestore Database**. It stores each account's profiles in `users/{uid}`.
-6. Copy `frontend/.env.example` to `frontend/.env` and fill it in:
+5. Create a **Firestore Database**. It stores profiles (`users/{uid}`), video records, the activity log and weekly digests.
+6. Deploy the security rules and indexes (the browser can only read its own records; every status, approval, PIN and
+   setting change goes through the API):
+
+   ```powershell
+   cd frontend
+   npx firebase-tools deploy --only firestore --project <your_project_id>
+   ```
+7. Copy `frontend/.env.example` to `frontend/.env` and fill it in:
 
 ```dotenv
 VITE_FIREBASE_API_KEY=...
@@ -88,9 +95,16 @@ VITE_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
 VITE_FIREBASE_MESSAGING_SENDER_ID=...
 VITE_FIREBASE_APP_ID=...
 VITE_FIREBASE_MEASUREMENT_ID=G-XXXXXXXXXX
-# Accounts whose email is listed here get the Admin dashboard; everyone else is a Guardian
-VITE_ADMIN_EMAILS=you@example.com
 ```
+
+Every new account is a Guardian. Administrators are marked with a Firebase custom claim, not an email list in the
+JavaScript bundle. Grant the first one with the service-account key (section 4.2):
+
+```powershell
+.\.venv-modal\Scripts\python.exe scripts/set_admin.py --key path\to\service-account.json --email you@example.com
+```
+
+After that, administrators can promote others from **Admin → Users**. The user must sign out and in again to pick up the claim.
 
 Restart `npm run dev` whenever you change a `.env` file.
 
@@ -118,7 +132,12 @@ In the Modal dashboard, open **Secrets → Create new secret → Custom**. Name 
 | --- | --- |
 | `FIREBASE_PROJECT_ID` | Your Firebase **Project ID** |
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` (add your Vercel URL later) |
-| `ALLOWED_USER_UIDS` | Comma-separated Firebase **User UIDs** that may upload |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | The whole JSON of a key from Firebase **Project settings → Service accounts → Generate new private key** |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Optional. Without them the Monday digest is stored in Firestore and shown on the dashboard, but not emailed |
+
+There is no upload allow-list any more (`ALLOWED_USER_UIDS` is ignored). Any signed-in account with a verified email
+(or Google sign-in) can upload, within per-account quotas: 3 GB stored, 10 jobs per day and one job at a time. The
+service as a whole keeps at most 20 GB; unfinished uploads are deleted after 24 hours.
 
 Set a budget under **Settings → Usage & Billing** so you stay within the free credits.
 
@@ -141,30 +160,33 @@ Do not add `/api` or a trailing slash. Restart `npm run dev` after saving.
 
 ### 4.5 Use it
 
-1. Sign in with the Firebase account whose UID you allowlisted.
-2. Pick the guardian profile and open **Upload**. Upload an MP4 or WebM clip of at most **100 MB and 3 minutes**.
-3. Keep the page open while the job runs.
-4. Review the filtered video, then choose **I reviewed it — add to child gallery**.
-5. Switch to the child profile to see the approved video in the gallery.
+1. Sign in and verify your email address.
+2. Pick the profile whose policy should apply and open **Upload**. Choose **Blur and bleep** (default) or **Skip scenes**.
+   The file is sent in 8 MB parts with SHA-256 checks; if the connection drops, choose the same file again to resume.
+3. The video is split into 2-minute chunks (2 s overlap) analysed by up to 4 parallel workers. You can close the page;
+   the dashboard updates when the job finishes (2-hour limit per job).
+4. Review the filtered video. Click a timeline marker to jump to a filtered moment, toggle the censored subtitles,
+   and download the PDF report. Then choose **I reviewed it — add to child gallery**.
+5. Switch to the child profile (guardian passcode required to switch back) to see the approved video in the gallery.
 
 If a job fails, check the logs at **Modal → Apps → pureplay-ai → process_video**. For how filtering works and its limits, see [docs/setup/FILTERING_GUIDE.md](docs/setup/FILTERING_GUIDE.md).
 
 ---
 
-## 5. Optional: legacy local backend (no Modal)
+## 5. Optional: local GPU backend (no Modal)
 
-`backend/legacy/server.py` runs the older blur-and-bleep pipeline locally on `http://127.0.0.1:8000`. It is **not** the deployed pipeline.
+`backend/local_app.py` runs the same pipeline (same models, `jobflow.run_job`) on your own machine. It needs FFmpeg
+on the PATH and the worker packages from `backend/modal_app.py` (torch, transformers, nudenet, openai-whisper,
+detoxify, reportlab). It has no accounts or quotas, so use it only on your own computer.
 
 ```powershell
-Set-Location "D:\fyp\FYP-1 PROJECT\backend\legacy"
-python -m venv .venv
-.\.venv\Scripts\activate
-pip install -r requirements.txt
-pip install openai-whisper imageio-ffmpeg   # used at runtime but missing from requirements.txt
-python server.py                            # Swagger UI at http://127.0.0.1:8000/docs
+python -m uvicorn backend.local_app:app --host 127.0.0.1 --port 8000
 ```
 
-For the frontend, remove `frontend/.env.local` (or leave `VITE_AI_API_URL` / `VITE_AI_API_MODE` unset). In dev mode the frontend then calls `http://127.0.0.1:8000` directly. See [backend/legacy/README.md](backend/legacy/README.md) for the training and engine scripts.
+For the frontend, remove `frontend/.env.local` (or leave `VITE_AI_API_URL` / `VITE_AI_API_MODE` unset). In dev mode the
+frontend then calls `http://127.0.0.1:8000` directly.
+
+`backend/legacy/` holds discarded experiments. They are not part of PurePlay; see the banner in its README.
 
 ---
 
@@ -173,8 +195,7 @@ For the frontend, remove `frontend/.env.local` (or leave `VITE_AI_API_URL` / `VI
 Frontend (in `frontend/`):
 
 ```powershell
-npm run test:auth
-node --test tests/moderationVerdict.test.mjs
+npm test               # node:test suites (session, authentication, playback rules)
 npm run lint
 npm run build          # -> frontend/dist
 ```
@@ -182,9 +203,15 @@ npm run build          # -> frontend/dist
 Backend (from the repo root):
 
 ```powershell
-.\.venv-modal\Scripts\python.exe -m unittest backend.test_cut_media backend.test_cloud_api
+.\.venv-modal\Scripts\python.exe -m pip install fastapi httpx reportlab   # test dependencies; FFmpeg must be on PATH
+.\.venv-modal\Scripts\python.exe -m unittest backend.test_media_flow backend.test_cloud_api backend.test_cut_media backend.test_requirements
+.\.venv-modal\Scripts\python.exe -m backend.e2e_performance --workdir D:/pureplay-e2e   # 45-minute end-to-end/performance run
 .\.venv-modal\Scripts\python.exe -X utf8 -m modal run --env main backend/modal_filter_check.py   # cloud smoke test, uses Modal credits
 ```
+
+The verification of every report requirement and test case is in
+[docs/testing/FINAL_VERIFICATION.md](docs/testing/FINAL_VERIFICATION.md). The production release checklist is in
+[docs/setup/RELEASE.md](docs/setup/RELEASE.md).
 
 ---
 
@@ -196,7 +223,7 @@ Backend (from the repo root):
 | Framework | Vite |
 | Build Command | `npm run build` |
 | Output Directory | `dist` |
-| Env vars | All `VITE_FIREBASE_*`, `VITE_ADMIN_EMAILS`, `VITE_AI_API_URL`, `VITE_AI_API_MODE=jobs` |
+| Env vars | All `VITE_FIREBASE_*`, `VITE_AI_API_URL`, `VITE_AI_API_MODE=jobs` |
 
 After that:
 
@@ -215,8 +242,11 @@ For a CLI deploy instead, run `frontend\deploy_vercel.bat`. Full details are in 
 | "Firebase is not configured" / login disabled | Fill in `frontend/.env` and restart Vite |
 | "Set VITE_AI_API_URL…" on upload | Create `frontend/.env.local` (section 4.4) and restart Vite |
 | CORS / network error | The origin must exactly match `ALLOWED_ORIGINS`. Redeploy Modal after editing the secret |
-| 401 / 403 from API | Sign in with a real Firebase account and make sure its UID is in `ALLOWED_USER_UIDS` |
+| 401 from API | Sign in again; the Firebase token expired or the project ID in the secret is wrong |
+| 403 on upload | Verify your email address, or the account is suspended |
 | 409 from API | You already have a job running. Wait for it to finish |
+| 413 / 429 from API | File over 1 GB, account quota reached, or too many wrong PINs (wait 5 minutes) |
+| Admin pages missing | Run `scripts/set_admin.py`, then sign out and back in |
 | `Secret not found` on deploy | The secret must be named exactly `pureplay-config` and be in the `main` environment |
 
 Processed videos stay in the Modal volume `pureplay-media` until you delete them under **Modal → Volumes → pureplay-media → jobs**.

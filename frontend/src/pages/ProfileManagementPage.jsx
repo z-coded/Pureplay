@@ -1,78 +1,155 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
-import { motion, AnimatePresence } from 'framer-motion'
-import {
-  Users,
-  Shield,
-  Sliders,
-  Lock,
-  Plus,
-  Trash2,
-  CheckCircle2,
-  AlertCircle,
-  EyeOff,
-  Flame,
-  VolumeX,
-  Sparkles,
-  UserCheck,
-} from 'lucide-react'
+import { motion as Motion, AnimatePresence } from 'framer-motion'
+import { Users, Shield, Lock, Plus, Trash2, CheckCircle2, EyeOff, VolumeX, Heart, KeyRound, SlidersHorizontal } from 'lucide-react'
+import PolicyEditor from '../components/PolicyEditor.jsx'
 import { Link } from 'react-router-dom'
+import { policyPresets } from '../data/mockData.js'
+
+// Same ranges the API clamps to (backend/policy.py). Lower = stricter.
+const NUDITY_RANGE = { min: 0.25, max: 0.9 }
+const PROFANITY_RANGE = { min: 0.3, max: 0.95 }
+
+const TONES = {
+  rose: { text: 'text-rose-600', accent: 'accent-rose-600', bar: 'bg-rose-500', chip: 'border-rose-300 bg-rose-50 text-rose-700 shadow-2xs', avatar: 'bg-rose-50 text-rose-700 border border-rose-200', badge: 'badge-rose' },
+  amber: { text: 'text-amber-600', accent: 'accent-amber-600', bar: 'bg-amber-500', chip: 'border-amber-300 bg-amber-50 text-amber-700 shadow-2xs', avatar: 'bg-amber-50 text-amber-700 border border-amber-200', badge: 'badge-amber' },
+  indigo: { text: 'text-indigo-600', accent: 'accent-indigo-600', bar: 'bg-indigo-500', chip: 'border-indigo-300 bg-indigo-50 text-indigo-700 shadow-2xs', avatar: 'bg-indigo-50 text-indigo-700 border border-indigo-200', badge: 'badge-indigo' },
+}
+
+const emptyForm = () => ({ name: '', type: 'child', ...policyPresets.child })
+const digits = (value) => value.replace(/\D/g, '').slice(0, 6)
+
+const pinInputClass =
+  'w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center text-lg tracking-[0.4em] font-mono text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none'
+
+function PinField({ value, onChange, placeholder = '••••••', autoFocus = false }) {
+  return (
+    <input
+      type="password"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      maxLength={6}
+      autoFocus={autoFocus}
+      className={pinInputClass}
+      placeholder={placeholder}
+      value={value}
+      onChange={(e) => onChange(digits(e.target.value))}
+    />
+  )
+}
+
+function ThresholdSlider({ icon, label, color, value, range, onChange, strictLabel }) {
+  const Icon = icon
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+          <Icon className={`h-3.5 w-3.5 ${TONES[color].text}`} />
+          {label}
+        </span>
+        <span className={`text-xs font-mono font-bold ${TONES[color].text}`}>{Math.round(value * 100)}%</span>
+      </div>
+      <input
+        type="range"
+        min={range.min}
+        max={range.max}
+        step="0.05"
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className={`w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer ${TONES[color].accent}`}
+      />
+      <div className="flex justify-between text-[10px] text-slate-500 font-mono mt-1">
+        <span>{strictLabel} ({Math.round(range.min * 100)}%)</span>
+        <span>Permissive ({Math.round(range.max * 100)}%)</span>
+      </div>
+    </div>
+  )
+}
+
+function Meter({ label, value, color }) {
+  return (
+    <div>
+      <div className="flex justify-between text-slate-500 mb-1">
+        <span>{label}</span>
+        <span className="font-mono text-slate-700 font-semibold">{Math.round(value * 100)}%</span>
+      </div>
+      <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+        <div className={`h-full ${TONES[color].bar} rounded-full`} style={{ width: `${Math.round(value * 100)}%` }} />
+      </div>
+    </div>
+  )
+}
 
 function ProfileManagementPage() {
-  const { role, profiles, activeProfile, createProfile, deleteProfile, activeProfileId, switchProfile, updateProfilePin } = useAuth()
-  const [form, setForm] = useState({
-    name: '',
-    type: 'child',
-    pin: '',
-    nudity: 0.25,
-    violence: 0.3,
-    profanity: 0.35,
-  })
+  const {
+    role,
+    profiles,
+    activeProfile,
+    activeProfileId,
+    guardianProfile,
+    createProfile,
+    deleteProfile,
+    switchProfile,
+    updateProfilePin,
+    updateProfilePolicy,
+    hasPin,
+    needsPinFor,
+  } = useAuth()
+  const [policyTarget, setPolicyTarget] = useState(null)
+  const [form, setForm] = useState(emptyForm)
   const [saveSuccess, setSaveSuccess] = useState('')
-  const [activePinPrompt, setActivePinPrompt] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  // Switch prompt
+  const [switchTarget, setSwitchTarget] = useState(null)
   const [pinInput, setPinInput] = useState('')
   const [pinError, setPinError] = useState('')
+
+  // Gate for child/teen mode
   const [gatePin, setGatePin] = useState('')
   const [gateError, setGateError] = useState('')
-  const [editingGuardianPin, setEditingGuardianPin] = useState(false)
-  const [newGuardianPin, setNewGuardianPin] = useState('')
 
-  if (role !== 'guardian') {
+  // PIN editor (set/change/clear a profile PIN)
+  const [pinTarget, setPinTarget] = useState(null)
+  const [newPin, setNewPin] = useState('')
+  const [currentGuardianPin, setCurrentGuardianPin] = useState('')
+  const [pinEditError, setPinEditError] = useState('')
+
+  const flash = (message) => {
+    setSaveSuccess(message)
+    setTimeout(() => setSaveSuccess(''), 4000)
+  }
+
+  if (role !== 'guardian' && role !== 'admin') {
     return (
       <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center max-w-xl mx-auto shadow-sm">
         <Shield className="h-12 w-12 text-indigo-600 mx-auto mb-4" />
         <h2 className="text-2xl font-bold text-slate-900">Guardian Authorization Required</h2>
         <p className="mt-2 text-slate-600 text-sm">
-          Profile management and threshold policy authoring is restricted to verified guardian accounts.
+          Profile management and threshold policy authoring is restricted to guardian accounts.
         </p>
-        <Link
-          to="/dashboard"
-          className="mt-6 inline-flex items-center gap-2 btn-primary"
-        >
+        <Link to="/dashboard" className="mt-6 inline-flex items-center gap-2 btn-primary">
           Return to Dashboard
         </Link>
       </div>
     )
   }
 
-  // If in child or junior mode, require guardian passcode to open Profile Management
-  if (activeProfile?.type === 'child' || activeProfile?.type === 'teen') {
-    const guardianProfile = profiles.find((p) => p.type === 'guardian')
-
-    const handleUnlockGate = (e) => {
+  // In child or teen mode the guardian passcode is needed to manage profiles.
+  if ((activeProfile?.type === 'child' || activeProfile?.type === 'teen') && guardianProfile) {
+    const handleUnlockGate = async (e) => {
       e.preventDefault()
-      if (!gatePin.trim()) {
-        setGateError('Please enter the guardian passcode.')
+      if (!/^\d{4,6}$/.test(gatePin)) {
+        setGateError('Enter the 4-6 digit guardian passcode.')
         return
       }
-      if (guardianProfile) {
-        const res = switchProfile(guardianProfile.id, gatePin)
-        if (!res.success) {
-          setGateError(res.error || 'Incorrect guardian passcode.')
-        } else {
-          setGatePin('')
-          setGateError('')
-        }
+      setBusy(true)
+      const res = await switchProfile(guardianProfile.id, gatePin)
+      setBusy(false)
+      if (!res.success) setGateError(res.error || 'Incorrect guardian passcode.')
+      else {
+        setGatePin('')
+        setGateError('')
       }
     }
 
@@ -83,20 +160,16 @@ function ProfileManagementPage() {
         </div>
         <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">Guardian Passcode Required</h2>
         <p className="mt-2 text-slate-600 text-xs sm:text-sm">
-          Profile management is locked in Junior mode. Enter the guardian passcode to manage profiles.
+          {hasPin(guardianProfile.id)
+            ? 'Profile management is locked in Junior mode. Enter the guardian passcode to continue.'
+            : 'No guardian passcode exists yet. The 4-6 digit code you enter now becomes the guardian passcode.'}
         </p>
         <form onSubmit={handleUnlockGate} className="mt-6 space-y-4">
-          <input
-            type="password"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            maxLength={6}
+          <PinField
             autoFocus
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center text-lg tracking-[0.4em] font-mono text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
-            placeholder="••••••"
             value={gatePin}
-            onChange={(e) => {
-              setGatePin(e.target.value.replace(/\D/g, '').slice(0, 6))
+            onChange={(v) => {
+              setGatePin(v)
               setGateError('')
             }}
           />
@@ -105,8 +178,8 @@ function ProfileManagementPage() {
             <Link to="/dashboard" className="btn-secondary flex-1 py-2.5 text-xs text-center">
               Return to Dashboard
             </Link>
-            <button type="submit" disabled={!gatePin} className="btn-primary flex-1 py-2.5 text-xs disabled:opacity-50">
-              Unlock & Manage
+            <button type="submit" disabled={!gatePin || busy} className="btn-primary flex-1 py-2.5 text-xs disabled:opacity-50">
+              {busy ? 'Checking…' : 'Unlock & Manage'}
             </button>
           </div>
         </form>
@@ -114,105 +187,83 @@ function ProfileManagementPage() {
     )
   }
 
-  const applyPreset = (preset) => {
-    if (preset === 'child') {
-      setForm((prev) => ({
-        ...prev,
-        type: 'child',
-        nudity: 0.2,
-        violence: 0.25,
-        profanity: 0.3,
-      }))
-    } else if (preset === 'teen') {
-      setForm((prev) => ({
-        ...prev,
-        type: 'teen',
-        pin: '',
-        nudity: 0.55,
-        violence: 0.6,
-        profanity: 0.65,
-      }))
-    } else if (preset === 'guardian') {
-      setForm((prev) => ({
-        ...prev,
-        type: 'guardian',
-        pin: '',
-        nudity: 0.85,
-        violence: 0.85,
-        profanity: 0.9,
-      }))
-    }
-  }
+  const guardianHasPin = guardianProfile ? hasPin(guardianProfile.id) : false
+
+  const applyPreset = (type) => setForm((prev) => ({ ...prev, type, ...policyPresets[type] }))
 
   const submit = (e) => {
     e.preventDefault()
-    if (!form.name.trim()) return
-
-    createProfile({
-      name: form.name.trim(),
-      type: form.type,
-      pin: form.pin ? form.pin.replace(/\D/g, '').slice(0, 6) : '',
-      policy: {
-        nudity: Number(form.nudity),
-        violence: Number(form.violence),
-        profanity: Number(form.profanity),
-      },
-    })
-
-    setSaveSuccess(`Profile "${form.name}" created successfully with custom policies!`)
-    setForm({
-      name: '',
-      type: 'child',
-      pin: '',
-      nudity: 0.25,
-      violence: 0.3,
-      profanity: 0.35,
-    })
-    setTimeout(() => setSaveSuccess(''), 4000)
+    const name = form.name.trim()
+    if (!name) return
+    // Child profiles always start (and stay) in Child-Safe Mode.
+    const policy = form.type === 'child'
+      ? { ...policyPresets.child, visual: true, audio: true }
+      : { nudity: Number(form.nudity), profanity: Number(form.profanity), kissing: Boolean(form.kissing), visual: true, audio: true }
+    createProfile({ name, type: form.type, policy })
+    flash(`Profile "${name}" created. Add a PIN from the profile list if it should be locked.`)
+    setForm(emptyForm())
   }
 
-  const handleSwitch = (profile) => {
+  const handleSwitch = async (profile) => {
     if (profile.id === activeProfileId) return
-
-    const isRestrictedActive = activeProfile?.type === 'child' || activeProfile?.type === 'teen'
-
-    // Switching to Guardian from child/teen ALWAYS requires the passcode!
-    const needsPin =
-      (isRestrictedActive && profile.type === 'guardian') ||
-      (isRestrictedActive && Boolean(activeProfile?.pin)) ||
-      Boolean(profile.pin)
-
-    if (needsPin) {
-      setActivePinPrompt(profile)
+    if (needsPinFor(profile)) {
+      setSwitchTarget(profile)
       setPinInput('')
       setPinError('')
-    } else {
-      switchProfile(profile.id)
+      return
     }
+    await switchProfile(profile.id)
   }
 
-  const handleConfirmPin = (e) => {
+  const handleConfirmSwitch = async (e) => {
     e.preventDefault()
-    if (!activePinPrompt) return
-    const res = switchProfile(activePinPrompt.id, pinInput)
-    if (!res.success) {
-      setPinError(res.error || 'Incorrect security PIN. Please try again.')
-    } else {
-      setActivePinPrompt(null)
+    if (!switchTarget) return
+    setBusy(true)
+    const res = await switchProfile(switchTarget.id, pinInput)
+    setBusy(false)
+    if (!res.success) setPinError(res.error || 'Incorrect PIN. Please try again.')
+    else {
+      setSwitchTarget(null)
       setPinInput('')
       setPinError('')
     }
   }
 
-  const handleDelete = (profileId, name) => {
-    if (window.confirm(`Are you sure you want to delete profile "${name}"?`)) {
-      deleteProfile(profileId)
+  const openPinEditor = (profile) => {
+    setPinTarget(profile)
+    setNewPin('')
+    setCurrentGuardianPin('')
+    setPinEditError('')
+  }
+
+  const savePin = async (clear = false) => {
+    if (!pinTarget) return
+    if (!clear && !/^\d{4,6}$/.test(newPin)) {
+      setPinEditError('A PIN is 4-6 digits.')
+      return
     }
+    if (guardianHasPin && !/^\d{4,6}$/.test(currentGuardianPin)) {
+      setPinEditError('Enter the current guardian passcode to change PINs.')
+      return
+    }
+    setBusy(true)
+    const res = await updateProfilePin(pinTarget.id, clear ? '' : newPin, currentGuardianPin)
+    setBusy(false)
+    if (!res.success) {
+      setPinEditError(res.error || 'Could not update the PIN.')
+      return
+    }
+    flash(clear ? `PIN removed from "${pinTarget.name}".` : `PIN saved for "${pinTarget.name}".`)
+    setPinTarget(null)
+  }
+
+  const handleDelete = (profile) => {
+    if (profile.isPrimary) return
+    if (window.confirm(`Are you sure you want to delete profile "${profile.name}"?`)) deleteProfile(profile.id)
   }
 
   return (
     <div className="space-y-8">
-      {/* Header */}
       <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2.5">
@@ -223,14 +274,15 @@ function ProfileManagementPage() {
             <span className="badge-slate font-mono text-[10px]">Policy Engine</span>
           </div>
           <p className="mt-1 text-slate-600 text-xs sm:text-sm max-w-2xl">
-            Configure individualized sensitivity thresholds for child, teen, and guardian accounts. Profiles dictate local AI blurring and audio suppression aggression.
+            Each profile carries its own thresholds. The server applies the stricter of the profile value and the
+            administrator ceiling when a video is filtered.
           </p>
         </div>
       </section>
 
       <AnimatePresence>
         {saveSuccess && (
-          <motion.div
+          <Motion.div
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
@@ -238,292 +290,163 @@ function ProfileManagementPage() {
           >
             <CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" />
             <span>{saveSuccess}</span>
-          </motion.div>
+          </Motion.div>
         )}
       </AnimatePresence>
 
       <div className="grid gap-6 lg:grid-cols-12 items-start">
-        {/* Profile Creator Form */}
+        {/* Profile creator */}
         <section className="lg:col-span-6 glass-card rounded-2xl p-6 sm:p-7 space-y-5">
-          <div className="flex items-center justify-between pb-3.5 border-b border-slate-200">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Plus className="h-4 w-4 text-indigo-600" />
-                Create New Profile
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">Author policy thresholds and maturity tiers</p>
-            </div>
+          <div className="pb-3.5 border-b border-slate-200">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Plus className="h-4 w-4 text-indigo-600" />
+              Create New Profile
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">Author policy thresholds and maturity tiers</p>
           </div>
 
-          {/* Quick Presets */}
           <div>
-            <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-2">
-              Preset Templates
-            </label>
+            <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-2">Preset Templates</label>
             <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => applyPreset('child')}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${
-                  form.type === 'child'
-                    ? 'border-rose-300 bg-rose-50 text-rose-700 shadow-2xs'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                }`}
-              >
-                Child (Strict)
-              </button>
-              <button
-                type="button"
-                onClick={() => applyPreset('teen')}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${
-                  form.type === 'teen'
-                    ? 'border-amber-300 bg-amber-50 text-amber-700 shadow-2xs'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                }`}
-              >
-                Teen (Balanced)
-              </button>
-              <button
-                type="button"
-                onClick={() => applyPreset('guardian')}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${
-                  form.type === 'guardian'
-                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700 shadow-2xs'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                }`}
-              >
-                Guardian (Open)
-              </button>
+              {[
+                ['child', 'Child (Strict)', 'rose'],
+                ['teen', 'Teen (Balanced)', 'amber'],
+                ['guardian', 'Guardian (Open)', 'indigo'],
+              ].map(([type, label, color]) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => applyPreset(type)}
+                  className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${
+                    form.type === type
+                      ? TONES[color].chip
+                      : 'border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 
           <form className="space-y-4" onSubmit={submit}>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Profile Name
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Profile Name</label>
               <input
                 className="input-field text-xs sm:text-sm"
                 placeholder="e.g. Alex, Sarah (Child), Junior"
                 required
+                maxLength={40}
                 value={form.name}
                 onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Maturity Tier
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Maturity Tier</label>
               <select
                 className="input-field text-xs sm:text-sm cursor-pointer"
                 value={form.type}
                 onChange={(e) => setForm((prev) => ({ ...prev, type: e.target.value }))}
               >
-                <option value="child">Child (Strict filtering + optional PIN lock)</option>
+                <option value="child">Child (Strict filtering)</option>
                 <option value="teen">Teen (Balanced filtering)</option>
-                <option value="guardian">Guardian Full Access (Unrestricted)</option>
+                <option value="guardian">Guardian (Least filtering)</option>
               </select>
             </div>
 
-            <div className={`rounded-xl border p-3.5 space-y-2 ${form.type === 'guardian' ? 'border-indigo-200 bg-indigo-50/80' : form.type === 'teen' ? 'border-amber-200 bg-amber-50/80' : 'border-rose-200 bg-rose-50/80'}`}>
-              <div className={`flex items-center gap-2 text-xs font-bold ${form.type === 'guardian' ? 'text-indigo-800' : form.type === 'teen' ? 'text-amber-800' : 'text-rose-800'}`}>
-                <Lock className={`h-3.5 w-3.5 ${form.type === 'guardian' ? 'text-indigo-600' : form.type === 'teen' ? 'text-amber-600' : 'text-rose-600'}`} />
-                <span>{form.type === 'guardian' ? 'Guardian Passcode (Optional - lock guardian profile)' : 'Security PIN (Optional - strictly numeric digits)'}</span>
+            {form.type === 'child' ? (
+              <div className="rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs text-rose-900 space-y-1">
+                <p className="font-bold flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5" /> Child-Safe Mode
+                </p>
+                <p>
+                  Visual and audio filtering are always on at the highest sensitivity, and kissing is filtered. These
+                  settings cannot be loosened; the server enforces them.
+                </p>
               </div>
-              <input
-                type="password"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={6}
-                className="input-field text-xs font-mono tracking-widest"
-                placeholder="Enter 4-6 digit numeric PIN (digits only)"
-                value={form.pin}
-                onChange={(e) => setForm((prev) => ({ ...prev, pin: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-              />
-              <p className="text-[11px] text-slate-500">
-                {form.type === 'guardian'
-                  ? 'This passcode will be required whenever any profile tries to switch to this guardian account.'
-                  : 'Required when switching out of this profile back to guardian settings.'}
-              </p>
-            </div>
-
-            {/* Threshold Sliders */}
+            ) : (
             <div className="space-y-3 pt-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                Sensitivity Calibration
-              </span>
-
-              {/* Nudity Slider */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                    <EyeOff className="h-3.5 w-3.5 text-rose-600" />
-                    NSFW & Nudity Tolerance
-                  </span>
-                  <span className="text-xs font-mono font-bold text-rose-600">
-                    {Math.round(form.nudity * 100)}%
-                  </span>
-                </div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">Sensitivity Calibration</span>
+              <ThresholdSlider
+                icon={EyeOff}
+                label="Nudity Threshold"
+                color="rose"
+                range={NUDITY_RANGE}
+                value={form.nudity}
+                strictLabel="Strict"
+                onChange={(nudity) => setForm((prev) => ({ ...prev, nudity }))}
+              />
+              <ThresholdSlider
+                icon={VolumeX}
+                label="Profanity / Toxic Speech Threshold"
+                color="indigo"
+                range={PROFANITY_RANGE}
+                value={form.profanity}
+                strictLabel="Strict"
+                onChange={(profanity) => setForm((prev) => ({ ...prev, profanity }))}
+              />
+              <label className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3.5 cursor-pointer">
+                <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Heart className="h-3.5 w-3.5 text-pink-600" />
+                  Filter kissing scenes
+                </span>
                 <input
-                  type="range"
-                  min="0.05"
-                  max="0.95"
-                  step="0.05"
-                  value={form.nudity}
-                  onChange={(e) => setForm((prev) => ({ ...prev, nudity: Number(e.target.value) }))}
-                  className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-rose-600"
+                  type="checkbox"
+                  className="h-4 w-4 accent-pink-600"
+                  checked={Boolean(form.kissing)}
+                  onChange={(e) => setForm((prev) => ({ ...prev, kissing: e.target.checked }))}
                 />
-                <div className="flex justify-between text-[10px] text-slate-500 font-mono mt-1">
-                  <span>Strict Censor (5%)</span>
-                  <span>Permissive (95%)</span>
-                </div>
-              </div>
-
-              {/* Violence Slider */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                    <Flame className="h-3.5 w-3.5 text-amber-600" />
-                    Graphic Violence Tolerance
-                  </span>
-                  <span className="text-xs font-mono font-bold text-amber-600">
-                    {Math.round(form.violence * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="0.05"
-                  max="0.95"
-                  step="0.05"
-                  value={form.violence}
-                  onChange={(e) => setForm((prev) => ({ ...prev, violence: Number(e.target.value) }))}
-                  className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-amber-600"
-                />
-                <div className="flex justify-between text-[10px] text-slate-500 font-mono mt-1">
-                  <span>Strict (5%)</span>
-                  <span>Permissive (95%)</span>
-                </div>
-              </div>
-
-              {/* Profanity Slider */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                    <VolumeX className="h-3.5 w-3.5 text-indigo-600" />
-                    Audio Profanity Tolerance
-                  </span>
-                  <span className="text-xs font-mono font-bold text-indigo-600">
-                    {Math.round(form.profanity * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="0.05"
-                  max="0.95"
-                  step="0.05"
-                  value={form.profanity}
-                  onChange={(e) => setForm((prev) => ({ ...prev, profanity: Number(e.target.value) }))}
-                  className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
-                />
-                <div className="flex justify-between text-[10px] text-slate-500 font-mono mt-1">
-                  <span>Strict Mute (5%)</span>
-                  <span>Permissive (95%)</span>
-                </div>
-              </div>
+              </label>
             </div>
+            )}
 
-            <button
-              type="submit"
-              className="btn-primary w-full py-3 text-xs sm:text-sm"
-            >
+            <button type="submit" className="btn-primary w-full py-3 text-xs sm:text-sm">
               Save Family Profile
             </button>
           </form>
         </section>
 
-        {/* Managed Profiles List */}
+        {/* Profile list */}
         <section className="lg:col-span-6 glass-card rounded-2xl p-6 sm:p-7 space-y-5">
-          {/* Guardian Master Passcode Banner */}
-          {(() => {
-            const primaryGuardian = profiles.find((p) => p.type === 'guardian')
-            if (!primaryGuardian) return null
-            return (
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Lock className="h-4 w-4 text-indigo-600" />
-                    <span className="text-xs font-bold text-slate-900">Guardian Master Passcode</span>
-                  </div>
-                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold ${primaryGuardian.pin ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                    {primaryGuardian.pin ? 'PASSCODE ACTIVE' : 'NO PASSCODE SET'}
-                  </span>
+          {guardianProfile && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Lock className="h-4 w-4 text-indigo-600" />
+                  <span className="text-xs font-bold text-slate-900">Guardian Master Passcode</span>
                 </div>
-                <p className="text-[11px] text-slate-600">
-                  {primaryGuardian.pin
-                    ? 'Protected with a 6-digit passcode. Required to exit Junior/Child mode or access Guardian settings.'
-                    : 'Set a 6-digit passcode so children cannot switch back into Guardian mode.'}
-                </p>
-                {editingGuardianPin ? (
-                  <div className="pt-2 flex items-center gap-2">
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={6}
-                      placeholder="New 6-digit PIN"
-                      value={newGuardianPin}
-                      onChange={(e) => setNewGuardianPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      className="input-field text-xs font-mono py-1.5 flex-1 tracking-widest text-center"
-                    />
-                    <button
-                      type="button"
-                      disabled={newGuardianPin.length < 4}
-                      onClick={() => {
-                        updateProfilePin(primaryGuardian.id, newGuardianPin)
-                        setEditingGuardianPin(false)
-                        setNewGuardianPin('')
-                        setSaveSuccess('Guardian passcode updated successfully!')
-                        setTimeout(() => setSaveSuccess(''), 3000)
-                      }}
-                      className="btn-primary text-xs py-1.5 px-3 disabled:opacity-50"
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setEditingGuardianPin(false); setNewGuardianPin(''); }}
-                      className="btn-secondary text-xs py-1.5 px-2.5"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <div className="pt-1 flex items-center justify-between">
-                    <span className="text-xs font-mono text-slate-700 font-semibold">
-                      {primaryGuardian.pin ? '••••••' : 'None'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => { setEditingGuardianPin(true); setNewGuardianPin(primaryGuardian.pin || ''); }}
-                      className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition"
-                    >
-                      {primaryGuardian.pin ? 'Change Passcode' : 'Set Passcode Now'}
-                    </button>
-                  </div>
-                )}
+                <span
+                  className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold ${
+                    guardianHasPin ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {guardianHasPin ? 'PASSCODE ACTIVE' : 'NO PASSCODE SET'}
+                </span>
               </div>
-            )
-          })()}
-
-          <div className="flex items-center justify-between pb-3.5 border-b border-slate-200">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Shield className="h-4 w-4 text-indigo-600" />
-                Managed Profiles ({profiles.length})
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">Switch active viewing mode or remove profiles</p>
+              <p className="text-[11px] text-slate-600">
+                {guardianHasPin
+                  ? 'Stored hashed on the server. Needed to leave Junior/Child mode and to change any PIN. Five wrong attempts lock PIN entry for five minutes.'
+                  : 'Set a passcode so children cannot switch back into Guardian mode.'}
+              </p>
+              <div className="pt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => openPinEditor(guardianProfile)}
+                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition"
+                >
+                  {guardianHasPin ? 'Change Passcode' : 'Set Passcode Now'}
+                </button>
+              </div>
             </div>
+          )}
+
+          <div className="pb-3.5 border-b border-slate-200">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Shield className="h-4 w-4 text-indigo-600" />
+              Managed Profiles ({profiles.length})
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">Switch the active profile, set PINs or remove profiles</p>
           </div>
 
           <div className="space-y-3">
@@ -531,40 +454,29 @@ function ProfileManagementPage() {
               <div className="text-center py-12 border border-dashed border-slate-200 rounded-xl bg-slate-50">
                 <Users className="h-10 w-10 text-slate-400 mx-auto mb-2" />
                 <p className="text-xs font-semibold text-slate-700">No custom profiles yet</p>
-                <p className="text-[11px] text-slate-500 mt-1">Use the authoring form to create your child and teen profiles.</p>
+                <p className="text-[11px] text-slate-500 mt-1">Use the form to create child and teen profiles.</p>
               </div>
             ) : (
               profiles.map((profile) => {
                 const isActive = profile.id === activeProfileId
+                const tone = profile.type === 'child' ? 'rose' : profile.type === 'teen' ? 'amber' : 'indigo'
                 return (
                   <article
                     key={profile.id}
                     className={`rounded-xl border p-4 transition-all ${
-                      isActive
-                        ? 'border-indigo-300 bg-indigo-50/60 shadow-xs'
-                        : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs'
+                      isActive ? 'border-indigo-300 bg-indigo-50/60 shadow-xs' : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <div className={`h-10 w-10 rounded-xl flex items-center justify-center font-bold text-sm ${
-                          profile.type === 'child' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
-                          profile.type === 'teen' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                          'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                        }`}>
+                        <div className={`h-10 w-10 rounded-xl flex items-center justify-center font-bold text-sm ${TONES[tone].avatar}`}>
                           {profile.name.charAt(0).toUpperCase()}
                         </div>
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="font-bold text-slate-900 text-sm">{profile.name}</span>
-                            <span className={
-                              profile.type === 'child' ? 'badge-rose text-[10px]' :
-                              profile.type === 'teen' ? 'badge-amber text-[10px]' :
-                              'badge-indigo text-[10px]'
-                            }>
-                              {profile.type}
-                            </span>
-                            {profile.pin && (
+                            <span className={`${TONES[tone].badge} text-[10px]`}>{profile.type}</span>
+                            {hasPin(profile.id) && (
                               <span className="text-[10px] text-slate-500 flex items-center gap-1 font-mono">
                                 <Lock className="h-3 w-3 text-slate-400" /> PIN
                               </span>
@@ -579,65 +491,66 @@ function ProfileManagementPage() {
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        {!isActive ? (
-                          <button
-                            type="button"
-                            onClick={() => handleSwitch(profile)}
-                            className="btn-secondary text-xs py-1 px-2.5"
-                          >
+                        {!isActive && (
+                          <button type="button" onClick={() => handleSwitch(profile)} className="btn-secondary text-xs py-1 px-2.5">
                             Set Active
                           </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(profile.id, profile.name)}
-                          title="Delete profile"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        )}
+                        {profile.type !== 'child' && (
+                          <button
+                            type="button"
+                            onClick={() => setPolicyTarget(profile)}
+                            title="Filtering settings"
+                            aria-label={`Filtering settings for ${profile.name}`}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition"
+                          >
+                            <SlidersHorizontal className="h-4 w-4" />
+                          </button>
+                        )}
+                        {profile.type !== 'guardian' && (
+                          <button
+                            type="button"
+                            onClick={() => openPinEditor(profile)}
+                            title="Set or remove PIN"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition"
+                          >
+                            <KeyRound className="h-4 w-4" />
+                          </button>
+                        )}
+                        {!profile.isPrimary && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(profile)}
+                            title="Delete profile"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
 
-                    {/* Policy meters */}
+                    {profile.type === 'child' && (
+                      <p className="mt-3 text-[11px] font-semibold text-rose-700 flex items-center gap-1">
+                        <Lock className="h-3 w-3" /> Child-Safe Mode: visual and audio filtering locked on
+                      </p>
+                    )}
                     <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-3 gap-2 text-[11px]">
+                      {profile.type !== 'child' && profile.policy?.visual === false ? (
+                        <div><div className="text-slate-500 mb-1">Visual</div><span className="font-semibold text-slate-500">Off</span></div>
+                      ) : (
+                        <Meter label="Nudity" value={profile.policy?.nudity ?? 0.5} color="rose" />
+                      )}
+                      {profile.type !== 'child' && profile.policy?.audio === false ? (
+                        <div><div className="text-slate-500 mb-1">Audio</div><span className="font-semibold text-slate-500">Off</span></div>
+                      ) : (
+                        <Meter label="Profanity" value={profile.policy?.profanity ?? 0.7} color="indigo" />
+                      )}
                       <div>
-                        <div className="flex justify-between text-slate-500 mb-1">
-                          <span>Nudity</span>
-                          <span className="font-mono text-slate-700 font-semibold">{Math.round((profile.policy?.nudity ?? 0.8) * 100)}%</span>
-                        </div>
-                        <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-rose-500 rounded-full"
-                            style={{ width: `${Math.round((profile.policy?.nudity ?? 0.8) * 100)}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between text-slate-500 mb-1">
-                          <span>Violence</span>
-                          <span className="font-mono text-slate-700 font-semibold">{Math.round((profile.policy?.violence ?? 0.7) * 100)}%</span>
-                        </div>
-                        <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-amber-500 rounded-full"
-                            style={{ width: `${Math.round((profile.policy?.violence ?? 0.7) * 100)}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between text-slate-500 mb-1">
-                          <span>Profanity</span>
-                          <span className="font-mono text-slate-700 font-semibold">{Math.round((profile.policy?.profanity ?? 0.6) * 100)}%</span>
-                        </div>
-                        <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-indigo-500 rounded-full"
-                            style={{ width: `${Math.round((profile.policy?.profanity ?? 0.6) * 100)}%` }}
-                          />
-                        </div>
+                        <div className="text-slate-500 mb-1">Kissing</div>
+                        <span className={`font-semibold ${profile.policy?.kissing ? 'text-pink-700' : 'text-slate-500'}`}>
+                          {profile.policy?.kissing ? 'Filtered' : 'Allowed'}
+                        </span>
                       </div>
                     </div>
                   </article>
@@ -648,56 +561,104 @@ function ProfileManagementPage() {
         </section>
       </div>
 
-      {/* PIN Prompt Modal */}
-      {activePinPrompt && (
+      {/* Switch PIN prompt */}
+      {switchTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-          <motion.div
+          <Motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
           >
             <div className="flex items-center gap-3 text-indigo-600 mb-2">
               <Lock className="h-6 w-6" />
-              <h3 className="text-lg font-bold text-slate-900">Enter Profile PIN</h3>
+              <h3 className="text-lg font-bold text-slate-900">Enter PIN</h3>
             </div>
             <p className="text-xs text-slate-500 mb-4">
-              {activePinPrompt.type === 'guardian'
-                ? 'Enter the guardian passcode to switch to this profile.'
-                : `Profile "${activePinPrompt.name}" is protected by a guardian security PIN.`}
+              {switchTarget.type === 'guardian'
+                ? hasPin(switchTarget.id)
+                  ? 'Enter the guardian passcode to switch to this profile.'
+                  : 'Choose a 4-6 digit guardian passcode. It will be required from now on.'
+                : `Switching to "${switchTarget.name}" needs a PIN.`}
             </p>
-            <form onSubmit={handleConfirmPin} className="space-y-4">
-              <input
-                type="password"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={6}
+            <form onSubmit={handleConfirmSwitch} className="space-y-4">
+              <PinField
                 autoFocus
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center text-lg tracking-[0.4em] font-mono text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
-                placeholder="••••••"
                 value={pinInput}
-                onChange={(e) => {
-                  setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+                onChange={(v) => {
+                  setPinInput(v)
                   setPinError('')
                 }}
               />
               {pinError && <p className="text-xs text-rose-600 font-medium">{pinError}</p>}
               <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActivePinPrompt(null)}
-                  className="btn-secondary flex-1 py-2 text-xs"
-                >
+                <button type="button" onClick={() => setSwitchTarget(null)} className="btn-secondary flex-1 py-2 text-xs">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="btn-primary flex-1 py-2 text-xs"
-                >
-                  Unlock & Switch
+                <button type="submit" disabled={busy} className="btn-primary flex-1 py-2 text-xs disabled:opacity-50">
+                  {busy ? 'Checking…' : 'Unlock & Switch'}
                 </button>
               </div>
             </form>
-          </motion.div>
+          </Motion.div>
+        </div>
+      )}
+
+      {policyTarget && (
+        <PolicyEditor
+          profile={policyTarget}
+          onClose={() => setPolicyTarget(null)}
+          onSave={(policy) => {
+            updateProfilePolicy(policyTarget.id, policy)
+            flash(`Filtering settings saved for "${policyTarget.name}". They apply to the next upload.`)
+            setPolicyTarget(null)
+          }}
+        />
+      )}
+
+      {/* PIN editor */}
+      {pinTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+          <Motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center gap-3 text-indigo-600">
+              <KeyRound className="h-6 w-6" />
+              <h3 className="text-lg font-bold text-slate-900">
+                {pinTarget.type === 'guardian' ? 'Guardian Passcode' : `PIN for "${pinTarget.name}"`}
+              </h3>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">New PIN (4-6 digits)</label>
+              <PinField autoFocus value={newPin} onChange={(v) => { setNewPin(v); setPinEditError('') }} />
+            </div>
+            {guardianHasPin && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">Current guardian passcode</label>
+                <PinField value={currentGuardianPin} onChange={(v) => { setCurrentGuardianPin(v); setPinEditError('') }} />
+              </div>
+            )}
+            {pinEditError && <p className="text-xs text-rose-600 font-medium">{pinEditError}</p>}
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setPinTarget(null)} className="btn-secondary flex-1 py-2 text-xs">
+                Cancel
+              </button>
+              {hasPin(pinTarget.id) && pinTarget.type !== 'guardian' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => savePin(true)}
+                  className="btn-secondary flex-1 py-2 text-xs text-rose-700 disabled:opacity-50"
+                >
+                  Remove PIN
+                </button>
+              )}
+              <button type="button" disabled={busy} onClick={() => savePin(false)} className="btn-primary flex-1 py-2 text-xs disabled:opacity-50">
+                {busy ? 'Saving…' : 'Save PIN'}
+              </button>
+            </div>
+          </Motion.div>
         </div>
       )}
     </div>

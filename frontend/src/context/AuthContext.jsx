@@ -1,33 +1,47 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import {
+  EmailAuthProvider,
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
+  reauthenticateWithCredential,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
   updateProfile,
 } from 'firebase/auth'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { auth, db, isFirebaseConfigured } from '../firebase/config.js'
 import { defaultPolicy } from '../data/mockData.js'
 import { ensureUserDocument } from '../lib/adminStorage.js'
-import { activeKey, createSessionLoader, emptySession, normalizeProfiles, profileKey } from '../lib/accountSession.js'
+import * as api from '../lib/aiClient.js'
+import { activeKey, cleanProfile, createSessionLoader, emptySession, normalizeProfiles, profileKey } from '../lib/accountSession.js'
 
 const AuthContext = createContext(null)
-
-const ADMIN_EMAILS = (import.meta.env.VITE_ADMIN_EMAILS ?? '')
-  .split(',')
-  .map((email) => email.trim().toLowerCase())
-  .filter(Boolean)
 
 const googleProvider = new GoogleAuthProvider()
 googleProvider.setCustomParameters({ prompt: 'select_account' })
 
+/** Claims and API account state (PIN flags, usage, limits) for one user. */
+async function loadAccount(firebaseUser) {
+  const token = await firebaseUser.getIdTokenResult().catch(() => null)
+  const admin = token?.claims?.admin === true
+  let me = {}
+  if (api.aiMode === 'jobs' && api.aiBaseUrl) {
+    me = await api.getMe(firebaseUser).catch((error) => {
+      console.warn('Could not load account state from the PurePlay API:', error)
+      return {}
+    })
+  }
+  return { uid: firebaseUser.uid, admin, pins: me.pins || {}, usage: me.usage ?? null, limits: me.limits ?? null }
+}
+
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(() => ({ ...emptySession(), loading: true }))
+  const [loadedAccount, setAccount] = useState(null)
   const { user, profiles, activeProfileId, loading } = session
 
   useEffect(() => {
@@ -47,13 +61,35 @@ export function AuthProvider({ children }) {
     return () => { loader.cancel(); unsubscribe() }
   }, [])
 
+  // Role comes from the server-signed custom claim; PIN state from the API.
+  const refreshAccount = useCallback(async (firebaseUser = auth?.currentUser) => {
+    if (firebaseUser) setAccount(await loadAccount(firebaseUser))
+  }, [])
+
+  useEffect(() => {
+    if (loading || !user) return undefined
+    let active = true
+    loadAccount(user).then((loaded) => {
+      if (active) setAccount(loaded)
+    })
+    return () => {
+      active = false
+    }
+  }, [user, loading])
+
+  // Account state only counts for the user it was loaded for.
+  const account = loadedAccount && loadedAccount.uid === user?.uid
+    ? { ...loadedAccount, ready: true }
+    : { admin: false, pins: {}, usage: null, limits: null, ready: !user }
+
   useEffect(() => {
     if (loading || !user || !session.dirty || auth?.currentUser?.uid !== user.uid) return
-    localStorage.setItem(profileKey(user.uid), JSON.stringify(profiles))
+    const clean = profiles.map(cleanProfile)
+    localStorage.setItem(profileKey(user.uid), JSON.stringify(clean))
     localStorage.setItem(activeKey(user.uid), activeProfileId || '')
     // Never write cached profiles over an account whose cloud read failed.
     if (db && session.canSaveRemote) {
-      setDoc(doc(db, 'users', user.uid), { profiles }, { merge: true })
+      setDoc(doc(db, 'users', user.uid), { profiles: clean }, { merge: true })
         .catch((error) => console.error('Could not save account profiles:', error))
     }
   }, [session, loading, user, profiles, activeProfileId])
@@ -68,14 +104,23 @@ export function AuthProvider({ children }) {
     return { ...previous, activeProfileId: id, dirty: true }
   })
 
-  const role = useMemo(() => {
-    if (!user?.email) return null
-    return ADMIN_EMAILS.includes(user.email.toLowerCase()) ? 'admin' : 'guardian'
-  }, [user])
+  const role = user ? (account.admin ? 'admin' : 'guardian') : null
   const activeProfile = useMemo(
     () => profiles.find((profile) => profile.id === activeProfileId) ?? null,
     [activeProfileId, profiles],
   )
+  const guardianProfile = profiles.find((p) => p.type === 'guardian') ?? null
+  const hasPin = (profileId) => Boolean(account.pins[profileId])
+  const isRestricted = (profile) => profile?.type === 'child' || profile?.type === 'teen'
+
+  /** Which profile's PIN unlocks a switch, or null when none is needed. */
+  const pinProfileFor = (target) => {
+    if (!target || target.id === activeProfile?.id) return null
+    if (hasPin(target.id)) return target
+    if (target.type === 'guardian' && isRestricted(activeProfile)) return target
+    if (isRestricted(activeProfile) && hasPin(activeProfile.id)) return activeProfile
+    return null
+  }
 
   const signUp = async (email, password, displayName = '') => {
     if (!auth) throw new Error('Firebase is not configured')
@@ -89,7 +134,6 @@ export function AuthProvider({ children }) {
     await ensureUserDocument({
       uid: response.user.uid, email: response.user.email,
       displayName: displayName || email.split('@')[0],
-      role: ADMIN_EMAILS.includes(email.toLowerCase()) ? 'admin' : 'guardian',
     })
     try { await sendEmailVerification(response.user) }
     catch (error) { console.warn('Verification email could not be sent:', error) }
@@ -98,16 +142,50 @@ export function AuthProvider({ children }) {
 
   const logIn = async (email, password) => {
     if (!auth) throw new Error('Firebase is not configured')
-    // Firebase errors propagate to the form. No synthetic session is created.
     return signInWithEmailAndPassword(auth, email, password)
   }
   const logOut = async () => {
-    localStorage.removeItem('pureplay_demo_user')
     if (auth) await signOut(auth)
   }
   const resetPassword = (email) => {
     if (!auth) throw new Error('Firebase is not configured')
     return sendPasswordResetEmail(auth, email)
+  }
+  /** Change the password of an email/password account (report FR-1.2). */
+  const changePassword = async (currentPassword, newPassword) => {
+    const current = auth?.currentUser
+    if (!current?.email) throw new Error('Sign in first')
+    if (!current.providerData.some((p) => p.providerId === 'password')) {
+      throw new Error('This account signs in with Google; change the password in your Google account.')
+    }
+    if (String(newPassword).length < 6) throw new Error('The new password must have at least 6 characters.')
+    await reauthenticateWithCredential(current, EmailAuthProvider.credential(current.email, currentPassword))
+    await updatePassword(current, newPassword)
+  }
+
+  /** Display name and weekly-digest preference; the only account fields the browser may write. */
+  const updateAccount = async ({ displayName, digestOptOut }) => {
+    const current = auth?.currentUser
+    if (!current || !db) throw new Error('Sign in first')
+    const fields = {}
+    if (typeof displayName === 'string' && displayName.trim()) {
+      await updateProfile(current, { displayName: displayName.trim() })
+      fields.display_name = displayName.trim()
+    }
+    if (typeof digestOptOut === 'boolean') fields.digest_opt_out = digestOptOut
+    if (Object.keys(fields).length) await setDoc(doc(db, 'users', current.uid), fields, { merge: true })
+  }
+
+  const readAccountSettings = useCallback(async () => {
+    const current = auth?.currentUser
+    if (!current || !db) return { digestOptOut: false }
+    const snapshot = await getDoc(doc(db, 'users', current.uid))
+    return { digestOptOut: snapshot.exists() && snapshot.data().digest_opt_out === true }
+  }, [])
+
+  const resendVerification = async () => {
+    if (!auth?.currentUser) throw new Error('Sign in first')
+    await sendEmailVerification(auth.currentUser)
   }
   const signInWithGoogle = async () => {
     if (!auth) throw new Error('Firebase is not configured')
@@ -115,76 +193,62 @@ export function AuthProvider({ children }) {
     await ensureUserDocument({
       uid: response.user.uid, email: response.user.email,
       displayName: response.user.displayName || response.user.email?.split('@')[0],
-      role: ADMIN_EMAILS.includes((response.user.email || '').toLowerCase()) ? 'admin' : 'guardian',
     })
     return response
   }
 
-  const updateProfilePin = (profileId, newPin) => {
+  /** Set or change a profile PIN. Needs the guardian PIN once one exists. */
+  const updateProfilePin = async (profileId, newPin, currentGuardianPin = '') => {
     const cleanPin = String(newPin || '').replace(/\D/g, '').slice(0, 6)
-    setProfiles((prev) =>
-      prev.map((p) => (p.id === profileId ? { ...p, pin: cleanPin } : p))
-    )
-    return { success: true }
+    try {
+      if (cleanPin) await api.setPin(user, profileId, cleanPin, currentGuardianPin)
+      else await api.clearPin(user, profileId, currentGuardianPin)
+      await refreshAccount()
+      return { success: true }
+    } catch (error) {
+      return { success: false, error: error.message }
+    }
   }
 
-  const switchProfile = (profileId, pin = '', isGuardianOverride = false) => {
+  /** Switch profile. PINs are checked by the API (hashed, with lockout). */
+  const switchProfile = async (profileId, pin = '') => {
     const target = profiles.find((p) => p.id === profileId)
     if (!target) return { success: false, error: 'Profile not found' }
-
-    const isRestrictedActive = (activeProfile?.type === 'child' || activeProfile?.type === 'teen')
-    const guardianProfile = profiles.find((p) => p.type === 'guardian')
-    const configuredPins = profiles.map((p) => p.pin).filter(Boolean)
-
-    // Switching to Guardian from a child/junior profile ALWAYS requires the passcode
-    if (!isGuardianOverride && isRestrictedActive && target.type === 'guardian') {
-      const validPins = [guardianProfile?.pin, activeProfile?.pin, ...configuredPins].filter(Boolean)
-      if (validPins.length > 0) {
-        if (!pin || !validPins.includes(pin)) {
-          return { success: false, error: 'Incorrect passcode. Guardian access locked.' }
+    const lock = pinProfileFor(target)
+    if (lock) {
+      if (!/^\d{4,6}$/.test(pin)) return { success: false, error: 'Enter a 4-6 digit PIN.' }
+      try {
+        if (lock.type === 'guardian' && !hasPin(lock.id)) {
+          // First unlock in a household without a guardian PIN: this becomes the PIN.
+          await api.setPin(user, lock.id, pin)
+          await refreshAccount()
+        } else {
+          await api.verifyPin(user, lock.id, pin)
         }
-      } else {
-        // No PIN was configured in the household. User must enter a 4-6 digit passcode to unlock Guardian.
-        if (!pin || pin.length < 4) {
-          return { success: false, error: 'Please enter a 4-6 digit passcode to unlock Guardian mode.' }
-        }
-        if (guardianProfile) {
-          setProfiles((prev) =>
-            prev.map((p) => (p.id === guardianProfile.id ? { ...p, pin } : p))
-          )
-        }
+      } catch (error) {
+        return { success: false, error: error.status === 403 ? 'Incorrect PIN' : error.message }
       }
     }
-
-    // If leaving a locked child or junior profile to any profile
-    if (!isGuardianOverride && isRestrictedActive && activeProfile?.pin) {
-      if (activeProfile.pin !== pin && guardianProfile?.pin !== pin) {
-        return { success: false, error: 'Incorrect security PIN' }
-      }
-    }
-
-    // If target profile has a PIN
-    if (!isGuardianOverride && target.pin && target.pin !== pin) {
-      return { success: false, error: target.type === 'guardian' ? 'Incorrect guardian passcode' : 'Incorrect PIN' }
-    }
-
     setActiveProfileId(profileId)
     return { success: true }
   }
 
-  const createProfile = ({ name, type, pin, policy }) => {
+  const createProfile = ({ name, type, policy }) => {
     if (!user || loading) throw new Error('Sign in before creating a profile')
     const newProfile = {
       id: crypto.randomUUID(),
       name,
       type,
-      pin: pin || '',
       policy: policy ?? defaultPolicy,
       createdAt: new Date().toISOString(),
     }
     setProfiles((prev) => [...prev, newProfile])
     if (!activeProfileId || profiles.length === 0) setActiveProfileId(newProfile.id)
     return newProfile
+  }
+
+  const updateProfilePolicy = (profileId, policy) => {
+    setProfiles((prev) => prev.map((p) => (p.id === profileId ? { ...p, policy: { ...p.policy, ...policy } } : p)))
   }
 
   const deleteProfile = (profileId) => {
@@ -200,17 +264,27 @@ export function AuthProvider({ children }) {
     user,
     role,
     isFirebaseConfigured,
-    loading,
+    loading: loading || (Boolean(user) && !account.ready),
     profiles,
     activeProfile,
     activeProfileId,
-    setActiveProfileId,
+    guardianProfile,
+    usage: account.usage,
+    limits: account.limits,
+    hasPin,
+    needsPinFor: (profile) => Boolean(pinProfileFor(profile)),
+    refreshAccount,
     switchProfile,
     updateProfilePin,
+    updateProfilePolicy,
     signUp,
     logIn,
     logOut,
     resetPassword,
+    resendVerification,
+    changePassword,
+    updateAccount,
+    readAccountSettings,
     signInWithGoogle,
     createProfile,
     deleteProfile,

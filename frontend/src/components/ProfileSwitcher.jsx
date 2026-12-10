@@ -1,45 +1,38 @@
 import { useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion as Motion, AnimatePresence } from 'framer-motion'
 import { User, Lock, ChevronDown, Check } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 
 export default function ProfileSwitcher() {
-  const { profiles, activeProfile, switchProfile } = useAuth()
+  const { profiles, activeProfile, switchProfile, hasPin, needsPinFor } = useAuth()
+  const [busy, setBusy] = useState(false)
   const [isOpen, setIsOpen] = useState(false)
   const [pendingProfile, setPendingProfile] = useState(null)
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
 
-  const handleSwitch = (profile) => {
+  const handleSwitch = async (profile) => {
     if (profile.id === activeProfile?.id) {
       setIsOpen(false)
       return
     }
-
-    const isRestrictedActive = activeProfile?.type === 'child' || activeProfile?.type === 'teen'
-
-    // Needs PIN if:
-    // 1. Switching to Guardian from a child/junior profile -> ALWAYS REQUIRES PASSCODE!
-    // 2. Current active profile is child/teen and has a PIN
-    // 3. Target profile has its own PIN
-    const needsPin =
-      (isRestrictedActive && profile.type === 'guardian') ||
-      (isRestrictedActive && Boolean(activeProfile?.pin)) ||
-      Boolean(profile.pin)
-
-    if (needsPin) {
+    // PIN rules (checked by the API): leaving a Child/Teen profile for the
+    // Guardian profile, a target with its own PIN, or leaving a locked profile.
+    if (needsPinFor(profile)) {
       setPendingProfile(profile)
       setPin('')
       setError('')
     } else {
-      switchProfile(profile.id)
+      await switchProfile(profile.id)
       setIsOpen(false)
     }
   }
 
-  const confirmPin = () => {
-    if (!pendingProfile) return
-    const result = switchProfile(pendingProfile.id, pin)
+  const confirmPin = async () => {
+    if (!pendingProfile || busy) return
+    setBusy(true)
+    const result = await switchProfile(pendingProfile.id, pin)
+    setBusy(false)
     if (result.success) {
       setPendingProfile(null)
       setIsOpen(false)
@@ -67,7 +60,7 @@ export default function ProfileSwitcher() {
         {isOpen && (
           <>
             <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
-            <motion.div
+            <Motion.div
               initial={{ opacity: 0, y: 6, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 6, scale: 0.98 }}
@@ -92,7 +85,7 @@ export default function ProfileSwitcher() {
                         </div>
                       </div>
                       {activeProfile?.id === profile.id && <Check size={14} className="text-indigo-600" />}
-                      {profile.pin && <Lock size={12} className="opacity-40" />}
+                      {hasPin(profile.id) && <Lock size={12} className="opacity-40" />}
                     </button>
                   ))}
                 </div>
@@ -144,16 +137,16 @@ export default function ProfileSwitcher() {
                       </button>
                       <button
                         type="submit"
-                        disabled={!pin}
+                        disabled={!pin || busy}
                         className="btn-primary flex-1 text-xs py-1.5 disabled:opacity-50"
                       >
-                        Verify
+                        {busy ? 'Checking…' : 'Verify'}
                       </button>
                     </div>
                   </form>
                 </div>
               )}
-            </motion.div>
+            </Motion.div>
           </>
         )}
       </AnimatePresence>

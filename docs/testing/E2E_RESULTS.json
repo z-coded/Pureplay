@@ -1,0 +1,191 @@
+{
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.5"
+  },
+  "date": "2026-12-10",
+  "source": {
+    "duration": 2700.0,
+    "has_audio": true,
+    "bytes": 810155947,
+    "subtitle_streams": 1,
+    "chunks": 23,
+    "generate_seconds": 0.6
+  },
+  "oversize_upload": {
+    "bytes": 1288490188,
+    "status": 413,
+    "limit": 1073741824
+  },
+  "cut": {
+    "upload": {
+      "bytes": 810155947,
+      "parts": 97,
+      "interrupted_after_part": 38,
+      "parts_resent_after_resume": 59,
+      "parts_sent_twice": 0,
+      "seconds": 24.3,
+      "mb_per_second": 31.8,
+      "early_complete_rejected": 409
+    },
+    "processing": {
+      "seconds": 255.0,
+      "realtime_factor": 10.6,
+      "analyser_calls": [
+        {
+          "label": "source",
+          "chunks": 23
+        },
+        {
+          "label": "verification",
+          "chunks": 23
+        }
+      ]
+    },
+    "checks": {
+      "mode": "cut",
+      "verification_passed": true,
+      "findings": 3,
+      "summary": {
+        "by_reason": {
+          "swearing": 1,
+          "kissing": 1,
+          "nudity": 1
+        },
+        "by_severity": {
+          "severe": 2,
+          "mild": 1
+        },
+        "by_type": {
+          "audio": 1,
+          "visual": 2
+        }
+      },
+      "output_duration": 2688.47,
+      "expected_duration": 2688.4,
+      "av_sync": {
+        "start_offset_ms": 21.4,
+        "end_offset_ms": 0.0
+      },
+      "subtitle_streams_in_mp4": 1,
+      "boundary_event_intervals": 1,
+      "subtitle_cues": [
+        "Welcome to the film",
+        "That was b*******",
+        "After the removed scene",
+        "The end"
+      ],
+      "subtitle_retiming_error_s": 0.0,
+      "report_bytes": 4455,
+      "report_text_checked": true,
+      "other_user_blocked": true,
+      "deleted_with_job": true
+    }
+  },
+  "blur": {
+    "upload": {
+      "bytes": 810155947,
+      "parts": 97,
+      "interrupted_after_part": 38,
+      "parts_resent_after_resume": 59,
+      "parts_sent_twice": 0,
+      "seconds": 22.7,
+      "mb_per_second": 34.0,
+      "early_complete_rejected": 409
+    },
+    "processing": {
+      "seconds": 175.6,
+      "realtime_factor": 15.4,
+      "analyser_calls": [
+        {
+          "label": "source",
+          "chunks": 23
+        },
+        {
+          "label": "verification",
+          "chunks": 23
+        }
+      ]
+    },
+    "checks": {
+      "mode": "blur",
+      "verification_passed": true,
+      "findings": 3,
+      "summary": {
+        "by_reason": {
+          "swearing": 1,
+          "kissing": 1,
+          "nudity": 1
+        },
+        "by_severity": {
+          "severe": 2,
+          "mild": 1
+        },
+        "by_type": {
+          "audio": 1,
+          "visual": 2
+        }
+      },
+      "output_duration": 2700.0,
+      "expected_duration": 2700.0,
+      "av_sync": {
+        "start_offset_ms": 21.4,
+        "end_offset_ms": 0.0
+      },
+      "subtitle_streams_in_mp4": 1,
+      "boundary_event_intervals": 1,
+      "subtitle_cues": [
+        "Welcome to the film",
+        "That was b*******",
+        "What the f*** is that",
+        "After the removed scene",
+        "The end"
+      ],
+      "subtitle_retiming_error_s": 0.0,
+      "report_bytes": 4445,
+      "report_text_checked": true,
+      "other_user_blocked": true,
+      "deleted_with_job": true
+    }
+  },
+  "latency": {
+    "GET /api/me": {
+      "p50_ms": 27.8,
+      "p95_ms": 34.2,
+      "max_ms": 46.8
+    },
+    "GET /api/jobs/{id}": {
+      "p50_ms": 23.9,
+      "p95_ms": 28.8,
+      "max_ms": 46.7
+    },
+    "GET /api/subtitles/{id}": {
+      "p50_ms": 26.1,
+      "p95_ms": 32.4,
+      "max_ms": 144.3
+    },
+    "GET /api/health": {
+      "p50_ms": 17.0,
+      "p95_ms": 19.4,
+      "max_ms": 27.2
+    }
+  },
+  "modal_real_models": {
+    "command": "modal run backend/modal_filter_check.py",
+    "hardware": "Modal CPU, 2 cores, 8 GB",
+    "cut_frequencies_hz": [
+      440,
+      660
+    ],
+    "bleep_frequency_hz": 1000,
+    "kept_frequency_hz": 440,
+    "blur_findings": 1,
+    "cut_findings": 1,
+    "blur_subtitles": "[censored speech]",
+    "cut_subtitles": "cue dropped with the removed speech",
+    "residual_violation_rejected": true,
+    "elapsed_seconds": 51.5
+  },
+  "passed": true,
+  "note": "cut and blur were run separately on the same source; the cut run's harness then stopped on a wrong blur expectation, fixed before the blur run"
+}
